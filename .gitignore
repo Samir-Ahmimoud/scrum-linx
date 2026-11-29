@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Next.js
+.next/
+out/
+build/
+next-env.d.ts
+
+# Local database & uploads
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Portable Podman exports
+*.tar
+*.tar.gz
+
+# Env & logs
+.env
+.env*.local
+*.log
+coverage/

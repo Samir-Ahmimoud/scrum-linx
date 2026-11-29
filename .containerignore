@@ -1,0 +1,9 @@
+node_modules
+.next
+data
+.git
+*.tar
+*.tar.gz
+coverage
+.env
+.env*.local

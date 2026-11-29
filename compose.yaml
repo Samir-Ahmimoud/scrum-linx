@@ -1,0 +1,32 @@
+services:
+  scrum-linx:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: localhost/scrum-linx:latest
+    container_name: scrum-linx
+    userns_mode: keep-id
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/app/data:Z
+    extra_hosts:
+      - "host.containers.internal:host-gateway"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - HOSTNAME=0.0.0.0
+      - DATABASE_PATH=/app/data/scrum-linx.db
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.containers.internal:11434}
+    restart: unless-stopped
+
+  ollama:
+    image: docker.io/ollama/ollama:latest
+    container_name: scrum-linx-ollama
+    profiles:
+      - bundled-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ./data/ollama:/root/.ollama:Z
+    restart: unless-stopped
