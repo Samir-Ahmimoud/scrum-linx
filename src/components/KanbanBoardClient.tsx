@@ -582,6 +582,8 @@ export function KanbanBoardClient() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeDragTask, setActiveDragTask] = useState<Task | null>(null);
   const dragSnapshotRef = useRef<Task[]>([]);
+  const dragOverColumnRef = useRef<string | null>(null);
+  const isDraggingRef = useRef(false);
 
   const [customizerOpen, setCustomizerOpen] = useState(false);
 
@@ -875,7 +877,7 @@ export function KanbanBoardClient() {
         setWipSummary(data.wipSummary);
       }
       flashTask(taskId);
-      void loadBoard();
+      if (!isDraggingRef.current) void loadBoard();
     } catch {
       setTasks(snapshotBeforeMove);
       showToast({
@@ -931,6 +933,8 @@ export function KanbanBoardClient() {
 
   const handleDragStart = (event: DragStartEvent) => {
     dragSnapshotRef.current = tasks;
+    dragOverColumnRef.current = null;
+    isDraggingRef.current = true;
     const found = tasks.find((t) => t.id === String(event.active.id)) ?? null;
     setActiveDragTask(found);
   };
@@ -959,25 +963,26 @@ export function KanbanBoardClient() {
     const currentLeafId = resolveTaskLeafColumnId(activeTask, leafColumns);
     if (currentLeafId === targetCol.id) return;
 
-    setTasks((prev) => {
-      const targetColumnCount = prev.filter(
-        (t) => resolveTaskLeafColumnId(t, leafColumns) === targetCol.id
-      ).length;
-      return prev.map((t) =>
+    if (dragOverColumnRef.current === targetCol.id) return;
+    dragOverColumnRef.current = targetCol.id;
+
+    setTasks((prev) =>
+      prev.map((t) =>
         t.id === activeId
           ? {
               ...t,
               status: targetCol.category,
               columnId: targetCol.id,
               columnLabel: targetCol.label,
-              position: targetColumnCount,
             }
           : t
-      );
-    });
+      )
+    );
   };
 
   const handleDragCancel = () => {
+    dragOverColumnRef.current = null;
+    isDraggingRef.current = false;
     if (dragSnapshotRef.current.length > 0) {
       setTasks(dragSnapshotRef.current);
     }
@@ -989,6 +994,8 @@ export function KanbanBoardClient() {
     const snapshot = dragSnapshotRef.current;
     const draggedInitial =
       snapshot.find((t) => t.id === String(active.id)) ?? activeDragTask;
+    dragOverColumnRef.current = null;
+    isDraggingRef.current = false;
     setActiveDragTask(null);
 
     if (!over || !draggedInitial) {
