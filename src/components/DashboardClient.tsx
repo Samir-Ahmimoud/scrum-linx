@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Sparkles,
   Timer,
+  Unplug,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -30,6 +31,8 @@ import type {
   WipSummary,
 } from '@/types/scrum';
 import { RollingNumber } from './RollingNumber';
+import { BlurIconSwap } from './BlurIconSwap';
+import { BrutalTooltip } from './BrutalTooltip';
 import { useToast } from './ToastProvider';
 
 interface DashboardClientProps {
@@ -254,16 +257,21 @@ export function DashboardClient({
             >
               WIP En Progreso
             </span>
-            <span
-              className={`brutal-badge ${
-                wipSummary.exceeded
-                  ? 'bg-[#FFE500] text-[#0D0D0D]'
-                  : 'bg-[var(--accent-yellow)] text-[#0D0D0D]'
-              }`}
+            <BrutalTooltip
+              label="Límite WIP estricto: máximo de tareas en progreso a la vez"
+              focusable
             >
-              <Flame className="h-3.5 w-3.5" />
-              {wipSummary.exceeded ? 'EXCEDIDO' : 'OK'}
-            </span>
+              <span
+                className={`brutal-badge ${
+                  wipSummary.exceeded
+                    ? 'bg-[#FFE500] text-[#0D0D0D]'
+                    : 'bg-[var(--accent-yellow)] text-[#0D0D0D]'
+                }`}
+              >
+                <Flame className="h-3.5 w-3.5" />
+                {wipSummary.exceeded ? 'EXCEDIDO' : 'OK'}
+              </span>
+            </BrutalTooltip>
           </div>
           <p className="mt-3 font-mono text-3xl font-extrabold">
             <RollingNumber value={wipSummary.inProgressCount} /> /{' '}
@@ -285,10 +293,15 @@ export function DashboardClient({
             <span className="font-mono text-xs font-bold uppercase brutal-text-muted">
               Story Points (Done)
             </span>
-            <span className="brutal-badge bg-[var(--accent-lime)] text-[#0D0D0D]">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <RollingNumber value={spPercent} suffix="%" />
-            </span>
+            <BrutalTooltip
+              label="Story Points completados sobre el total del backlog"
+              focusable
+            >
+              <span className="brutal-badge bg-[var(--accent-lime)] text-[#0D0D0D]">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <RollingNumber value={spPercent} suffix="%" />
+              </span>
+            </BrutalTooltip>
           </div>
           <p className="mt-3 font-mono text-3xl font-extrabold">
             <RollingNumber value={completedSp} /> /{' '}
@@ -525,6 +538,12 @@ export function DashboardClient({
                     : 'bg-[#E2E8F0]'
                 }`}
               >
+                <BlurIconSwap
+                  active={Boolean(mockConnector?.enabled)}
+                  on={Plug}
+                  off={Unplug}
+                  size={14}
+                />
                 mock-local:{' '}
                 {mockConnector?.enabled ? 'ACTIVO' : 'DESACTIVADO'}
               </span>

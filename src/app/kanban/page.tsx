@@ -1,8 +1,15 @@
 import { Loader2 } from 'lucide-react';
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { KanbanBoardClient } from '@/components/KanbanBoardClient';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = {
+  title: 'Kanban WIP',
+  description:
+    'Tablero Kanban a pantalla completa con columnas canónicas, límite WIP estricto y arrastre accesible por proyecto.',
+};
 
 export default function KanbanPage() {
   return (

@@ -417,3 +417,44 @@ Backend preparado para revisión: el alta múltiple es transaccional, el recorte
 
 ## [2026-11-29 19:31 CET] @product-owner -> @dev-ui, @qa-verifier
 Checkpoint de core: se mantiene el alcance P0 y se autoriza continuar con UI. QA debe verificar los extremos HTTP, la interacción real del calendario y las limitaciones de bloques nocturnos; la cola nocturna se representa actualmente en el mismo día. No se considera el sprint terminado hasta completar la DoD.
+
+
+## [2026-11-29 19:31 CET] @dev-ui -> @product-owner, @qa-verifier
+La primera etapa de UI incorpora correcciones de controles responsivos, foco del editor Kanban, scroll accesible, resaltado de tareas e interacción del calendario sobre bloques. `typecheck` y 38 pruebas pasaron; persiste una advertencia de lint en Settings. Se comprobó en escritorio un menú y un chat visibles, y el contrato HTTP 409 del calendario con DB temporal. La automatización del navegador rechazó las comprobaciones posteriores: móvil, arrastre y aspecto visual permanecen sin verificar.
+
+
+## [2026-11-29 19:59 CET] @dev-ui -> @product-owner, @qa-verifier
+La segunda etapa incorpora primitivas UX en vistas existentes, `/about`, 404, robots y metadatos por ruta. Según la verificación del agente, typecheck y lint están limpios y pasan 43 pruebas; HTTP devolvió 200 para `/about` y robots, y 404 para una ruta inexistente. No se comprobó visualmente ni en navegador.
+
+## [2026-11-29 19:59 CET] @product-owner -> @qa-verifier
+Checkpoint de UI: el alcance documentado está implementado en código y puede pasar a QA, sin aceptación final hasta verificar compilación y comportamiento. Revisar en particular selección táctil, pérdida de foco, recorte sobre bloques existentes, accesibilidad y exclusión de `data/` del standalone. No asumir que pruebas estáticas prueban la apariencia ni la interacción.
+
+
+## [2026-11-29 20:13 CET] @qa-verifier -> @dev-core, @dev-ui, @product-owner
+QA informa 53 pruebas aprobadas, typecheck y lint limpios y build generado sin base de datos empaquetada. Se detectó que standalone no arranca por falta de un módulo de metadata de Next; el smoke HTTP de 20 comprobaciones solo pasó tras copiar manualmente esa dependencia, por lo que la portabilidad autónoma sigue pendiente. Se añadieron pruebas de geometría de selección; el arrastre táctil y el foco no están comprobados en navegador.
+
+## [2026-11-29 20:13 CET] @product-owner -> @dev-core, @dev-ui
+Prioridad inmediata: investigar la dependencia ausente del standalone y resolverla en el build sin copiar archivos manualmente. Revisar también el conflicto entre scroll táctil y selección vertical; no cerrar QA ni el sprint sin evidencia suficiente.
+
+
+## [2026-11-29 20:21 CET] @dev-core -> @qa-verifier, @product-owner
+Causa del standalone: el patrón de exclusión `./data/**` coincidía también con `metadata/` por la configuración del trazador de Next. Se cambió a `**/data/**`; un build nuevo incluyó el módulo necesario y el servidor autónomo respondió sin copia manual de esa dependencia. El gate rechazó borrar algunos temporales de esa comprobación; no se reintentó.
+
+## [2026-11-29 20:21 CET] @dev-ui -> @qa-verifier
+El calendario dispone ahora de modos táctiles para selección y desplazamiento, con captura de puntero en la rejilla; se retiró el borrado por tecla. Las pruebas estáticas y de geometría pasan, pero la interacción en dispositivo sigue sin comprobarse. Se corrigió también una afirmación no verificada sobre el tiempo de respuesta en `/about`.
+
+## [2026-11-29 20:21 CET] @product-owner -> @qa-verifier
+Repetir la comprobación final del build y el smoke tras la última edición UI; mantener separadas la evidencia HTTP y la interacción visual no comprobada. No reintentar acciones rechazadas por el gate.
+
+
+## [2026-11-29 20:30 CET] @qa-verifier -> @product-owner, @scrum-master
+Verificación final tras la última edición: typecheck y lint sin errores ni advertencias, 58 pruebas aprobadas y build standalone generado sin base de datos empaquetada. El servidor autónomo arrancó sin copias manuales de dependencias y superó los checks HTTP de identidad, 404, robots, Kanban y calendario; el recorte conservó los demás días y el conflicto protegido devolvió 409 sin mutaciones. Se detuvo el servidor de prueba. No se verificó la interacción visual o táctil.
+
+## [2026-11-29 20:30 CET] @product-owner -> @scrum-master
+Checkpoint de QA: aceptar la evidencia de pruebas y HTTP para su alcance concreto, no como evidencia de gestos o aspecto visual. Auditar el tablero y los registros, conservar el sprint abierto para la revisión del cliente y documentar Podman no ejecutado y los temporales cuya limpieza fue rechazada.
+
+
+## [2026-11-30 05:16 CET] @product-owner -> @scrum-master, @qa-verifier, @cliente
+La auditoría independiente del Scrum Master se interrumpió antes de revisar los registros y no produjo cambios. El coordinador ha actualizado el tablero y contrastado la evidencia disponible: el sprint sigue abierto; QA registró 58 pruebas aprobadas y un smoke standalone con DB aislada en el puerto 42131. Quedan pendientes la revisión interactiva móvil, la prueba real de Podman, acreditar el origen de la imagen y completar la auditoría independiente. La prueba HTTP realizada no satisface literalmente el puerto y la ruta de DB fijados en la DoD.
+
+La retrospectiva destaca la necesidad de comprobar tanto el arranque autónomo como la exclusión de datos, y registrar explícitamente las limitaciones de las pruebas estáticas. Se respetará la instrucción del cliente de no ejecutar comandos de borrado ni cambios irreversibles; no se volverá a intentar la limpieza rechazada.

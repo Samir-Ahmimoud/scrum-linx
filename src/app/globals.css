@@ -277,6 +277,11 @@
   animation: none;
 }
 
+.brutal-tooltip-trigger:focus-visible {
+  outline: 3px solid var(--accent-cyan);
+  outline-offset: 3px;
+}
+
 .blur-icon-swap-layer {
   position: absolute;
   inset: 0;

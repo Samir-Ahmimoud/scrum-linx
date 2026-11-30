@@ -18,6 +18,13 @@ import {
   SCHEDULE_BLOCK_META,
   getContrastInk,
 } from '@/lib/ui/labels';
+import {
+  SLOT_COUNT,
+  SLOT_MIN,
+  selectionFromDrag,
+  slotFromOffsetY,
+  type SlotPoint,
+} from '@/lib/ui/schedule-selection';
 import type {
   LifeScheduleBlock,
   ProjectContextTag,
@@ -33,8 +40,6 @@ const CONTEXT_KEYS: ProjectContextTag[] = [
   'flexible',
 ];
 const DAY_SHORT = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
-const SLOT_MIN = 30;
-const SLOT_COUNT = (24 * 60) / SLOT_MIN;
 const SLOT_PX = 22;
 
 function toMin(hhmm: string): number {
@@ -77,6 +82,7 @@ export default function SchedulePage() {
 
   const dragRef = useRef<{ day: number; slot: number } | null>(null);
   const dragMovedRef = useRef(false);
+  const gridRef = useRef<HTMLDivElement | null>(null);
   const selectionSnapshotRef = useRef<{
     selectedDays: number[];
     startMin: number;
@@ -85,6 +91,17 @@ export default function SchedulePage() {
   } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [protectedConflict, setProtectedConflict] = useState<string | null>(null);
+  const captureRef = useRef<number | null>(null);
+  const [touchMode, setTouchMode] = useState<'select' | 'scroll'>('select');
+
+  const releaseCapture = useCallback(() => {
+    const grid = gridRef.current;
+    const id = captureRef.current;
+    if (grid && id !== null && grid.hasPointerCapture(id)) {
+      grid.releasePointerCapture(id);
+    }
+    captureRef.current = null;
+  }, []);
 
   const applyResponse = useCallback(
     (data: {
@@ -122,10 +139,11 @@ export default function SchedulePage() {
     const stop = () => {
       dragRef.current = null;
       setDragging(false);
+      releaseCapture();
     };
     window.addEventListener('pointerup', stop);
     return () => window.removeEventListener('pointerup', stop);
-  }, []);
+  }, [releaseCapture]);
 
   useEffect(() => {
     if (!focusedBlock) return;
@@ -162,13 +180,10 @@ export default function SchedulePage() {
   const updateSelection = (day: number, slot: number) => {
     const origin = dragRef.current;
     if (!origin) return;
-    const d1 = Math.min(origin.day, day);
-    const d2 = Math.max(origin.day, day);
-    const s1 = Math.min(origin.slot, slot);
-    const s2 = Math.max(origin.slot, slot);
-    setSelectedDays(Array.from({ length: d2 - d1 + 1 }, (_, i) => d1 + i));
-    setStartMin(s1 * SLOT_MIN);
-    setEndMin((s2 + 1) * SLOT_MIN);
+    const next = selectionFromDrag(origin, { day, slot });
+    setSelectedDays(next.days);
+    setStartMin(next.startMin);
+    setEndMin(next.endMin);
     setHasRange(true);
     setFocusedBlock(null);
   };
@@ -177,8 +192,28 @@ export default function SchedulePage() {
     const column = event.currentTarget.parentElement;
     const rect = column?.getBoundingClientRect();
     if (!rect) return 0;
-    const raw = Math.floor((event.clientY - rect.top) / SLOT_PX);
-    return Math.max(0, Math.min(SLOT_COUNT - 1, raw));
+    return slotFromOffsetY(event.clientY - rect.top, SLOT_PX);
+  };
+
+  const pointFromClient = (clientX: number, clientY: number): SlotPoint | null => {
+    const grid = gridRef.current;
+    if (!grid) return null;
+    const columns = Array.from(
+      grid.querySelectorAll<HTMLElement>('[data-day-column]')
+    );
+    for (let day = 0; day < columns.length; day += 1) {
+      const rect = columns[day].getBoundingClientRect();
+      if (clientX >= rect.left && clientX <= rect.right) {
+        return { day, slot: slotFromOffsetY(clientY - rect.top, SLOT_PX) };
+      }
+    }
+    return null;
+  };
+
+  const handleGridPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    const point = pointFromClient(event.clientX, event.clientY);
+    if (point) extendSelection(point.day, point.slot);
   };
 
   const beginSelection = (
@@ -186,7 +221,13 @@ export default function SchedulePage() {
     day: number,
     slot: number
   ) => {
+    if (event.pointerType === 'touch' && touchMode === 'scroll') return;
     if (event.pointerType !== 'touch') event.preventDefault();
+    const grid = gridRef.current;
+    if (grid) {
+      grid.setPointerCapture(event.pointerId);
+      captureRef.current = event.pointerId;
+    }
     selectionSnapshotRef.current = {
       selectedDays,
       startMin,
@@ -218,6 +259,7 @@ export default function SchedulePage() {
     }
     dragRef.current = null;
     setDragging(false);
+    releaseCapture();
   };
 
   const rangeValid = hasRange && endMin > startMin && selectedDays.length > 0;
@@ -477,6 +519,28 @@ export default function SchedulePage() {
           </button>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={touchMode === 'select'}
+            onClick={() =>
+              setTouchMode((prev) => (prev === 'select' ? 'scroll' : 'select'))
+            }
+            className={`brutal-btn brutal-tap-target px-2.5 py-1 text-xs ${
+              touchMode === 'select'
+                ? 'bg-[var(--accent-cyan)] text-[#0D0D0D]'
+                : 'brutal-btn-secondary'
+            }`}
+          >
+            {touchMode === 'select' ? 'Seleccionar franjas' : 'Desplazarse'}
+          </button>
+          <p className="font-mono text-xs brutal-text-muted">
+            {touchMode === 'select'
+              ? 'Modo táctil de selección: arrastra sobre la rejilla para marcar franjas y el desplazamiento vertical queda bloqueado. También puedes fijar días y horas con los controles de arriba.'
+              : 'Modo táctil de desplazamiento: desliza para recorrer el calendario y la selección táctil queda desactivada. Con ratón o teclado el arrastre sigue seleccionando franjas.'}
+          </p>
+        </div>
+
         <div className="flex flex-wrap items-end gap-3">
           <div>
             <label className="mb-1 block font-mono text-[10px] font-bold uppercase brutal-text-muted">
@@ -657,7 +721,12 @@ export default function SchedulePage() {
           tabIndex={0}
           className="brutal-scroll max-h-[640px] overflow-auto"
         >
-          <div className="grid min-w-[760px] grid-cols-[56px_repeat(7,minmax(0,1fr))]">
+          <div
+            ref={gridRef}
+            onPointerMove={handleGridPointerMove}
+            onPointerCancel={abortSelection}
+            className="grid min-w-[760px] grid-cols-[56px_repeat(7,minmax(0,1fr))]"
+          >
             <div className="sticky top-0 z-20 border-b-[3px] border-[var(--border-color)] bg-[var(--bg-surface)]" />
             {DAY_OF_WEEK_LABELS.map((name, d) => (
               <button
@@ -690,8 +759,10 @@ export default function SchedulePage() {
             {DAY_OF_WEEK_LABELS.map((name, d) => (
               <div
                 key={name}
-                onPointerCancel={abortSelection}
-                className="relative select-none border-l-2 border-[var(--border-color)] touch-pan-y"
+                data-day-column={d}
+                className={`relative select-none border-l-2 border-[var(--border-color)] ${
+                  touchMode === 'select' ? 'touch-none' : 'touch-pan-y'
+                }`}
                 style={{ height: SLOT_COUNT * SLOT_PX }}
               >
                 {Array.from({ length: SLOT_COUNT }, (_, slot) => {
@@ -703,15 +774,7 @@ export default function SchedulePage() {
                   return (
                     <div
                       key={slot}
-                      onPointerDown={(e) => {
-                        e.preventDefault();
-                        dragRef.current = { day: d, slot };
-                        setDragging(true);
-                        updateSelection(d, slot);
-                      }}
-                      onPointerEnter={() => {
-                        if (dragging) updateSelection(d, slot);
-                      }}
+                      onPointerDown={(e) => beginSelection(e, d, slot)}
                       className={`cursor-crosshair border-t ${
                         slot % 2 === 0
                           ? 'border-[var(--border-color)]/40'
@@ -733,9 +796,23 @@ export default function SchedulePage() {
                     <button
                       key={`${seg.block.id}-${i}`}
                       type="button"
-                      onClick={() => setFocusedBlock(seg.block)}
+                      aria-label={`${seg.block.label} ${seg.block.startTime}–${seg.block.endTime}${
+                        seg.block.isProtected ? ' (protegido)' : ''
+                      }`}
+                      onPointerDown={(e) =>
+                        beginSelection(e, d, slotFromPointer(e))
+                      }
+                      onClick={() => {
+                        if (dragMovedRef.current) {
+                          dragMovedRef.current = false;
+                          return;
+                        }
+                        setFocusedBlock(seg.block);
+                      }}
                       title={`${seg.block.label} ${seg.block.startTime}–${seg.block.endTime}`}
-                      className="absolute left-1 right-1 overflow-hidden border-2 border-[var(--border-color)] px-1.5 py-0.5 text-left font-mono text-[10px] font-bold leading-tight"
+                      className={`absolute left-1 right-1 overflow-hidden border-2 border-[var(--border-color)] px-1.5 py-0.5 text-left font-mono text-[10px] font-bold leading-tight ${
+                        dragging ? 'pointer-events-none' : ''
+                      }`}
                       style={{
                         top,
                         height,

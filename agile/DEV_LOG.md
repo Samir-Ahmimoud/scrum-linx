@@ -191,3 +191,29 @@ Registro cronológico y verificable del equipo agéntico. Toda entrada debe usar
 - `[HECHO]` Alta de horarios atómica, protección ante reemplazo solapado, recorte de franjas nocturnas según el modelo existente, validación de intervalos y comprobación del socket rootless en el script de setup.
 - `[VALIDADO]` El agente dev-core informó `pnpm test -- tests/db.test.ts`: 38 pruebas aprobadas; `pnpm typecheck` sin errores; `bash -n scripts/podman-setup-ubuntu.sh` correcto.
 - `[NO FUNCIONA]` `pnpm lint` produjo una advertencia por un import de UI sin utilizar; queda pendiente de corrección en la etapa UI. Podman no se ejecutó. Falta verificar APIs y calendario en vivo; el tratamiento nocturno conserva la representación por día existente.
+
+
+### [2026-11-29 19:59 CET] @dev-ui — Etapas P0, calendario y UX Sprint 3
+- `[HECHO]` Se ajustaron controles responsivos, foco de columnas, navegación horizontal, resaltado de tarjetas y selección del calendario; se integraron primitivas UX y se añadieron identidad, 404, robots y metadata.
+- `[VALIDADO]` Los agentes informaron `pnpm typecheck` y `pnpm lint` sin errores ni advertencias tras la segunda etapa, y `pnpm test` con 43 pruebas aprobadas. Smoke HTTP aislado: `/about` y `/robots.txt` 200, ruta inexistente 404; en escritorio se observó un control visible de menú y otro de chat.
+- `[NO FUNCIONA]` No se completó la verificación de navegador para móvil, arrastre, contraste o aspecto visual porque el gate rechazó la automatización. Quedan pendientes build standalone y QA integral. No se ejecutó Podman.
+
+
+### [2026-11-29 20:21 CET] @qa-verifier, @dev-core y @dev-ui — Incidencias y correcciones
+- `[VALIDADO]` QA informó 53 pruebas aprobadas, compilación y smoke HTTP con DB temporal; el primer smoke standalone requirió copiar manualmente una dependencia y no demostraba un bundle autónomo.
+- `[DESHECHO]` Se sustituyó el patrón de exclusión `./data/**`, que coincidía con `metadata/` del framework, por `**/data/**`. El agente dev-core informó un nuevo build autónomo sin bases empaquetadas y con respuestas HTTP correctas sin copia manual de dependencias.
+- `[HECHO]` Se añadieron modos explícitos de selección y desplazamiento táctil; se retiró el borrado directo por tecla y se ajustó el texto de la promesa de respuesta.
+- `[VALIDADO]` Tras la última edición UI, el agente informó 58 pruebas aprobadas, typecheck y lint sin advertencias. Falta repetir build y smoke tras dicha edición.
+- `[NO FUNCIONA]` La interacción táctil y visual no se ha comprobado en navegador; el gate rechazó esa automatización. Tampoco se pudo limpiar una carpeta temporal aislada cuyo borrado rechazó el gate; no se reintentó.
+
+
+### [2026-11-29 20:30 CET] @qa-verifier — Verificación final tras la última edición
+- `[VALIDADO]` `pnpm typecheck` y `pnpm lint` sin errores ni advertencias; `pnpm test`: 8 archivos y 58 pruebas aprobadas; build standalone correcto con DB aislada y sin archivos de base de datos empaquetados.
+- `[FUNCIONA]` El servidor standalone arrancó sin copiar dependencias manualmente. En smoke HTTP aislado: `/about` y su imagen 200, 404 personalizado 404, `/robots.txt` 200, orden canónico de Kanban, alta de tres días, recorte de uno conservando los otros y conflicto protegido 409 sin mutaciones. El servidor y sus temporales propios se detuvieron y limpiaron.
+- `[NO FUNCIONA]` La interacción táctil, foco y aspecto visual siguen sin comprobarse en navegador; Podman no se ha ejecutado en este host. Permanecen temporales de una prueba anterior cuyo borrado rechazó el gate.
+
+
+### [2026-11-30 05:16 CET] @product-owner — Seguimiento y auditoría documental del Sprint 3
+- `[HECHO]` Actualizado el tablero del sprint y contrastada la DoD con los resultados registrados, separando implementaciones, evidencia y pendientes. El sprint permanece abierto para revisión del cliente.
+- `[VALIDADO]` Se comprobó la presencia de las cuatro skills, la sintaxis y el permiso ejecutable del script de Podman, la existencia del servidor standalone y la ausencia del directorio `.next/standalone/data`. Los resultados de 58 tests, build y smoke se basan en el informe final de QA del 29/11; no se ejecutaron de nuevo en esta auditoría.
+- `[NO FUNCIONA]` La auditoría independiente del Scrum Master se interrumpió por desconexión antes de leer la evidencia. No se ha demostrado interacción móvil, ejecución real de Podman ni origen de la imagen; el smoke final se ejecutó en un puerto y una DB distintos de los fijados literalmente en la DoD.

@@ -23,7 +23,10 @@ const spaceMono = Space_Mono({
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('scrum-linx-theme');var theme=(t==='dark'||t==='light')?t:'light';document.documentElement.setAttribute('data-theme',theme);}catch(e){document.documentElement.setAttribute('data-theme','light');}})();`;
 
 export const metadata: Metadata = {
-  title: 'scrum-linx · Agile OS Local-First',
+  title: {
+    default: 'scrum-linx · Agile OS Local-First',
+    template: '%s · scrum-linx',
+  },
   description:
     'Orquestador ágil Neo-Brutalista Local-First con PO Grill-Me, Dual-Tier IA, Kanban WIP, Horarios, Daily SM y MCP.',
 };

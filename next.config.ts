@@ -3,7 +3,7 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   output: 'standalone',
   serverExternalPackages: ['node:sqlite', 'unpdf'],
-  outputFileTracingExcludes: { '*': ['./data/**'] },
+  outputFileTracingExcludes: { '*': ['**/data/**'] },
 };
 
 export default nextConfig;

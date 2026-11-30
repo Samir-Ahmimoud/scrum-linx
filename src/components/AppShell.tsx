@@ -21,6 +21,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { AppSettings, LocalModelsResponse } from '@/types/scrum';
+import { BlurIconSwap } from './BlurIconSwap';
 import { Breadcrumbs } from './Breadcrumbs';
 import { GlobalChatbotDrawer } from './GlobalChatbotDrawer';
 import { useTheme } from './ThemeProvider';
@@ -204,8 +205,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const fullWidth =
     pathname.startsWith('/kanban') || pathname.startsWith('/schedule');
 
-  const activeNav =
-    NAV_ITEMS.find((item) => item.match(pathname))?.label ?? 'Workspace';
+  const activeNav = pathname.startsWith('/projects/') &&
+    !pathname.startsWith('/projects/new')
+    ? 'PO Grill-Me'
+    : NAV_ITEMS.find((item) => item.match(pathname))?.label ?? 'Workspace';
 
   const renderDesktopSidebar = () => {
     if (sidebarCollapsed) {
@@ -530,20 +533,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                 aria-label="Cambiar entre tema claro y oscuro"
                 className="brutal-btn brutal-btn-secondary px-3 py-1.5 font-mono text-xs uppercase"
               >
-                {mounted && theme === 'dark' ? (
-                  <>
-                    <Moon
-                      className="h-4 w-4 text-[var(--accent-yellow)]"
-                      strokeWidth={2.5}
-                    />
-                    <span className="hidden sm:inline">Oscuro</span>
-                  </>
-                ) : (
-                  <>
-                    <Sun className="h-4 w-4" strokeWidth={2.5} />
-                    <span className="hidden sm:inline">Claro</span>
-                  </>
-                )}
+                <BlurIconSwap
+                  active={mounted && theme === 'dark'}
+                  on={Moon}
+                  off={Sun}
+                  size={16}
+                />
+                <span className="hidden sm:inline">
+                  {mounted && theme === 'dark' ? 'Oscuro' : 'Claro'}
+                </span>
               </button>
             </div>
           </div>

@@ -22,19 +22,19 @@
 
 | Task | Historia | Owner | Estado | Descripción |
 | :--- | :---: | :---: | :---: | :--- |
-| `T3.0` | `US-TEAM`,`US-DEV` | `product-owner` | `IN_PROGRESS` | Instalar 4 skills globales en `~/.gemini/config/skills/` y generar foto del equipo agéntico (`image-generator`) -> `public/images/scrum-linx-team.png`. |
-| `T3.1` | `US-00b` | `dev-core` | `TODO` | Agrupación canónica obligatoria (`backlog → todo → in_progress → blocked → done`) y orden intra-grupo en `saveKanbanColumns` y `getKanbanColumnTree`. |
-| `T3.2` | `US-15b` | `dev-core` | `TODO` | `batchCreateScheduleBlocks` y `cutScheduleRange` en `repositories.ts` + rutas `POST /api/schedule/batch` y `POST /api/schedule/cut`. |
-| `T3.3` | `US-UX` | `dev-core` | `TODO` | Añadir `outputFileTracingExcludes: { '*': ['./data/**'] }` en `next.config.ts`. |
-| `T3.4` | `US-DEV` | `dev-core` | `TODO` | Crear `scripts/podman-setup-ubuntu.sh` ejecutable (`apt-get install podman podman-compose`, rootless socket check, `bash -n` OK). |
-| `T3.5` | `US-00b`,`US-UX` | `dev-ui` | `TODO` | Nueva paleta ergonómica Claro/Oscuro y tokens/animaciones en `globals.css` + `RollingNumber.tsx`, `BrutalTooltip.tsx`, `BlurIconSwap.tsx`, `BrutalSkeleton.tsx`. |
-| `T3.6` | `US-00b`,`US-UX` | `dev-ui` | `TODO` | `AppShell.tsx` (eliminar botones duplicados, modo full-width en `/kanban` y `/schedule`, Sticky Mobile CTA), `Breadcrumbs.tsx`, `ToastProvider.tsx` apilado y `layout.tsx`. |
-| `T3.7` | `US-00b`,`US-UX` | `dev-ui` | `TODO` | Reparar foco en `KanbanColumnCustomizer.tsx` (`tempUid` inmutable + agrupación canónica), ancho completo/scroll viewport y highlight/drag elevation en `KanbanBoardClient.tsx`. |
-| `T3.8` | `US-15b` | `dev-ui` | `TODO` | Reescribir `/schedule` como Calendario Semanal Interactivo de 7 columnas con selección multi-día, arrastre directo, añadir en lote y recorte parcial por día. |
-| `T3.9` | `US-UX` | `dev-ui` | `TODO` | Aplicar `RollingNumber`, `BrutalSkeleton`, `BlurIconSwap`, feedback in-place y validación inline en `DashboardClient.tsx`, `/daily`, `/settings` y `GrillWorkspace.tsx`. |
-| `T3.10` | `US-TEAM` | `dev-ui` | `TODO` | Crear `/about` (Team Photo + fichas 5 agentes + Response Time Promise), `not-found.tsx` (404), `robots.ts` y metadata única (`title` + `description`) por ruta. |
-| `T3.11` | Todas | `qa-verifier` | `TODO` | Ampliar tests Vitest (orden canónico columnas, batch + split/cut de horarios por día, `alt` en imágenes + existencia team photo), `typecheck`, `lint`, `build` y smoke test en vivo. |
-| `T3.12` | Todas | `scrum-master` | `TODO` | Auditoría final de roles, DoD, higiene de `./data/` y Retrospectiva Interna del Sprint 3. |
+| `T3.0` | `US-TEAM`,`US-DEV` | `product-owner` | `PARTIAL` | Las 4 skills y la imagen están presentes; no consta evidencia de generación de la imagen. |
+| `T3.1` | `US-00b` | `dev-core` | `DONE` | Orden canónico e intra-grupo implementado; pruebas y orden en API registrados por QA. |
+| `T3.2` | `US-15b` | `dev-core` | `DONE` | Alta y recorte implementados; QA registró pruebas de repositorio y smoke HTTP con aislamiento y protección. |
+| `T3.3` | `US-UX` | `dev-core` | `DONE` | Exclusión `**/data/**` en `next.config.ts`; build autónomo probado sin empaquetar bases de datos. |
+| `T3.4` | `US-DEV` | `dev-core` | `PARTIAL` | Script ejecutable y sintaxis `bash -n` comprobadas; instalación y socket rootless no probados en Ubuntu. |
+| `T3.5` | `US-00b`,`US-UX` | `dev-ui` | `PARTIAL` | Paleta y primitivas presentes; apariencia y movimiento no comprobados visualmente. |
+| `T3.6` | `US-00b`,`US-UX` | `dev-ui` | `PARTIAL` | Shell, breadcrumbs y notificaciones implementados; controles y CTA móviles sin comprobación interactiva. |
+| `T3.7` | `US-00b`,`US-UX` | `dev-ui` | `PARTIAL` | Identificadores estables y agrupación cubiertos estáticamente; foco, scroll y arrastre sin prueba interactiva. |
+| `T3.8` | `US-15b` | `dev-ui` | `PARTIAL` | Rejilla y modos táctiles implementados; geometría y API probadas, gestos sin prueba interactiva. |
+| `T3.9` | `US-UX` | `dev-ui` | `PARTIAL` | Primitivas integradas; feedback, validación y animaciones sin revisión interactiva completa. |
+| `T3.10` | `US-TEAM` | `dev-ui` | `PARTIAL` | `/about`, imagen con `alt`, 404, robots y metadata probados por HTTP; falta acreditar origen de la imagen y revisión visual. |
+| `T3.11` | Todas | `qa-verifier` | `PARTIAL` | QA registró 58 pruebas, checks, build y smoke aislado; falta prueba interactiva y repetir el smoke final con el puerto y ruta exactos de la DoD. |
+| `T3.12` | Todas | `scrum-master` | `PARTIAL` | Auditoría documental coordinada registrada; revisión independiente del Scrum Master interrumpida y comprobaciones pendientes. |
 
 ---
 
@@ -55,3 +55,27 @@
 - **Checkpoint de producto documental:** primero `US-00b` (P0: botones, foco, ancho/scroll, agrupación canónica y paleta); después `US-15b` (calendario semanal de siete columnas, selección y recorte por día) y `US-UX` (primitivas, accesibilidad y feedback). Siguen pendientes los esenciales de `US-TEAM`, las skills y el setup de `US-DEV`, además de la verificación integral. Este contraste refleja el alcance registrado, no una aprobación nueva del Product Owner; su validación de cada fase queda pendiente.
 - **Secuencia asignada:** `dev-core` (`T3.1` primero; después `T3.2`–`T3.4`) → checkpoint PO de core → `dev-ui` (`T3.5`–`T3.7` para P0 antes de `T3.8`–`T3.10`) → checkpoint PO de UI → `qa-verifier` (`T3.11`) → checkpoint PO de QA → `scrum-master` (auditoría `T3.12`). `T3.0` permanece bajo `product-owner`; coordinarlo sin solapar escrituras en `agile/`.
 - **Estado y pruebas:** se conservan los estados del tablero, incluido `T3.0` como `IN_PROGRESS` según el plan, sin cerrar tareas por existencia de archivos. No se han ejecutado pruebas en esta reanudación; los resultados históricos de Sprint 2 no acreditan el DoD de Sprint 3.
+
+
+## Seguimiento del Sprint 3 — 2026-11-30 05:16 CET
+
+**Estado:** `IN_PROGRESS`; pendiente la Sprint Review del cliente. Los estados `PARTIAL` no cuentan como historias aceptadas.
+
+### Contraste de la Definition of Done
+
+1. **Typecheck:** aprobado según el informe final de QA del 29/11.
+2. **Lint:** aprobado sin advertencias según el informe final de QA del 29/11.
+3. **Tests:** 58 pruebas aprobadas en 8 archivos según el informe final de QA del 29/11.
+4. **Build:** QA informó build standalone y arranque autónomo sin base de datos empaquetada; en esta auditoría documental se comprobó que existe `server.js` y no existe `.next/standalone/data`.
+5. **Smoke HTTP:** QA informó cobertura de rutas y API con DB temporal en el puerto `42131`. No acredita el requisito literal de puerto `3100` y ruta `/tmp/scrum-linx-s3-smoke.db` después de la última edición.
+6. **Foto y `alt`:** QA informó imagen y `alt` en la respuesta HTTP; el origen de generación de la imagen no quedó acreditado.
+7. **Skills y script:** las cuatro skills están presentes; `bash -n` y permiso ejecutable del script comprobados. No se ejecutó la instalación ni el socket de Podman.
+8. **Documentación y auditoría:** registros actualizados; la auditoría independiente del Scrum Master se interrumpió antes de completarse. Esta revisión documental la realizó el coordinador y no sustituye esa auditoría.
+
+### Revisión y retrospectiva pendientes
+
+- Validar en navegador o dispositivo móvil el menú y chat únicos, contraste y aspecto, foco del editor Kanban, scroll y selección táctil del calendario. Los tests estáticos y HTTP no prueban estos gestos.
+- Verificar Podman rootless en un entorno apropiado y acreditar el origen de la imagen.
+- La primera exclusión de datos afectó accidentalmente a módulos `metadata` de Next; mantener la prueba de arranque autónomo junto a la comprobación de que no se empaqueta la base de datos.
+- Los registros deben distinguir verificaciones ejecutadas de las pruebas pendientes y anotar el puerto y la base usados. La auditoría independiente se interrumpió; retomarla sin atribuir resultados no observados.
+- La limpieza de una carpeta temporal fue rechazada por el gate; no se volvió a intentar. El cliente indicó no ejecutar comandos de borrado o irreversibles.

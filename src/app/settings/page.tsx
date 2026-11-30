@@ -13,9 +13,12 @@ import {
   Server,
   Sparkles,
   Zap,
+  ZapOff,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { RollingNumber } from '@/components/RollingNumber';
+import { BlurIconSwap } from '@/components/BlurIconSwap';
+import { BrutalSkeleton } from '@/components/BrutalSkeleton';
 import { useToast } from '@/components/ToastProvider';
 import type {
   AiConfig,
@@ -291,11 +294,13 @@ export default function SettingsPage() {
 
   if (loading) {
     return (
-      <div className="brutal-card flex items-center gap-3 p-6">
-        <Loader2 className="h-5 w-5 animate-spin" />
-        <span className="font-mono text-sm font-bold">
+      <div role="status" className="space-y-6">
+        <span className="sr-only">
           Cargando configuración de IA Dual-Tier...
         </span>
+        <BrutalSkeleton variant="card" className="min-h-[180px]" />
+        <BrutalSkeleton variant="card" className="min-h-[320px]" />
+        <BrutalSkeleton variant="card" className="min-h-[260px]" />
       </div>
     );
   }
@@ -617,8 +622,16 @@ export default function SettingsPage() {
 
           <label className="brutal-card flex cursor-pointer items-center justify-between gap-4 p-4">
             <div>
-              <span className="block font-bold">
-                Activar modelo rápido SLM opcional para enrutado ágil
+              <span className="flex items-center gap-2 font-bold">
+                <BlurIconSwap
+                  active={config.fastModelEnabled}
+                  on={Zap}
+                  off={ZapOff}
+                  size={18}
+                />
+                <span>
+                  Activar modelo rápido SLM opcional para enrutado ágil
+                </span>
               </span>
               <span className="mt-0.5 block text-xs brutal-text-muted">
                 Si está desactivado o el modelo rápido no responde, el sistema
@@ -817,7 +830,11 @@ export default function SettingsPage() {
                     ACCURACY
                   </span>
                   <strong className="text-base">
-                    {Math.round(model.accuracy * 1000) / 10}%
+                    <RollingNumber
+                      value={Math.round(model.accuracy * 1000) / 10}
+                      decimals={1}
+                      suffix="%"
+                    />
                   </strong>
                 </div>
                 <div className="border-2 border-[var(--border-color)] bg-[var(--bg-surface)] p-2">
@@ -825,7 +842,11 @@ export default function SettingsPage() {
                     MACRO-F1
                   </span>
                   <strong className="text-base">
-                    {Math.round(model.macroF1 * 1000) / 10}%
+                    <RollingNumber
+                      value={Math.round(model.macroF1 * 1000) / 10}
+                      decimals={1}
+                      suffix="%"
+                    />
                   </strong>
                 </div>
               </div>

@@ -17,6 +17,9 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { RollingNumber } from '@/components/RollingNumber';
+import { BlurIconSwap } from '@/components/BlurIconSwap';
+import { BrutalSkeleton } from '@/components/BrutalSkeleton';
+import { BrutalTooltip } from '@/components/BrutalTooltip';
 import { useToast } from '@/components/ToastProvider';
 import type {
   DailyCheckin,
@@ -273,16 +276,24 @@ export default function DailyPage() {
   };
 
   const clock = formatTimerClock(elapsedSeconds);
+  const timerLabel = clock.overtime
+    ? `Timebox excedido por ${clock.mins} minutos y ${clock.secs} segundos`
+    : `Tiempo restante del timebox: ${clock.mins} minutos y ${clock.secs} segundos`;
   const activeCheckin =
     checkins.find((c) => c.id === activeCheckinId) ?? checkins[0] ?? null;
 
   if (loading) {
     return (
-      <div className="brutal-card flex items-center gap-3 p-6">
-        <Loader2 className="h-5 w-5 animate-spin" />
-        <span className="font-mono text-sm font-bold">
-          Cargando Daily Standup SM...
-        </span>
+      <div role="status" className="space-y-6">
+        <span className="sr-only">Cargando Daily Standup SM...</span>
+        <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+          <BrutalSkeleton variant="card" className="min-h-[220px]" />
+          <BrutalSkeleton variant="card" className="min-h-[220px]" />
+        </div>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <BrutalSkeleton variant="card" className="min-h-[420px]" />
+          <BrutalSkeleton variant="card" className="min-h-[420px]" />
+        </div>
       </div>
     );
   }
@@ -306,16 +317,21 @@ export default function DailyPage() {
 
           <div className="mt-4 flex flex-wrap gap-2">
             {wipSummary && (
-              <span
-                className={`brutal-badge text-[#0D0D0D] ${
-                  wipSummary.exceeded
-                    ? 'bg-[var(--accent-coral)]'
-                    : 'bg-[var(--accent-lime)]'
-                }`}
+              <BrutalTooltip
+                label="Límite WIP estricto: tareas en progreso frente al máximo permitido"
+                focusable
               >
-                <Flame className="h-3.5 w-3.5" />
-                WIP: {wipSummary.inProgressCount}/{wipSummary.wipLimit}
-              </span>
+                <span
+                  className={`brutal-badge text-[#0D0D0D] ${
+                    wipSummary.exceeded
+                      ? 'bg-[var(--accent-coral)]'
+                      : 'bg-[var(--accent-lime)]'
+                  }`}
+                >
+                  <Flame className="h-3.5 w-3.5" />
+                  WIP: {wipSummary.inProgressCount}/{wipSummary.wipLimit}
+                </span>
+              </BrutalTooltip>
             )}
             {capacitySummary && (
               <span className="brutal-badge bg-[#FFFFFF] text-[#0D0D0D]">
@@ -350,11 +366,17 @@ export default function DailyPage() {
             </span>
           </div>
 
-          <div className="my-3 flex items-baseline gap-1 font-mono text-4xl font-extrabold tracking-tight sm:text-5xl">
-            {clock.overtime ? <span aria-hidden="true">+</span> : null}
-            <RollingNumber value={clock.mins} minDigits={2} />
-            <span aria-hidden="true">:</span>
-            <RollingNumber value={clock.secs} minDigits={2} />
+          <div
+            role="timer"
+            aria-label={timerLabel}
+            className="my-3 flex items-baseline gap-1 font-mono text-4xl font-extrabold tracking-tight sm:text-5xl"
+          >
+            <span aria-hidden="true" className="inline-flex items-baseline gap-1">
+              {clock.overtime ? <span>+</span> : null}
+              <RollingNumber value={clock.mins} minDigits={2} />
+              <span>:</span>
+              <RollingNumber value={clock.secs} minDigits={2} />
+            </span>
           </div>
 
           {clock.overtime && (
@@ -368,19 +390,16 @@ export default function DailyPage() {
             <button
               type="button"
               onClick={() => setTimerRunning((prev) => !prev)}
+              aria-pressed={timerRunning}
               className="brutal-btn bg-[#FFFFFF] px-3.5 py-2 text-xs text-[#0D0D0D]"
             >
-              {timerRunning ? (
-                <>
-                  <Pause className="h-4 w-4" />
-                  <span>Pausa</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-4 w-4" />
-                  <span>Play</span>
-                </>
-              )}
+              <BlurIconSwap
+                active={timerRunning}
+                on={Pause}
+                off={Play}
+                size={16}
+              />
+              <span>{timerRunning ? 'Pausa' : 'Play'}</span>
             </button>
             <button
               type="button"
@@ -527,6 +546,8 @@ export default function DailyPage() {
                     key={lvl}
                     type="button"
                     onClick={() => setEnergyLevel(lvl)}
+                    aria-pressed={energyLevel === lvl}
+                    aria-label={`Nivel de energía ${lvl} de 5`}
                     className={`brutal-btn py-2 font-mono text-sm ${
                       energyLevel === lvl
                         ? 'bg-[var(--accent-yellow)] text-[#0D0D0D]'

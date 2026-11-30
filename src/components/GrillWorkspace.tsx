@@ -59,6 +59,8 @@ import {
   type WipSummary,
 } from '@/types/scrum';
 import { useToast } from './ToastProvider';
+import { BlurIconSwap } from './BlurIconSwap';
+import { BrutalSkeleton } from './BrutalSkeleton';
 
 interface ProjectDetailResponse {
   project: ProjectWithCounts;
@@ -999,11 +1001,13 @@ export function GrillWorkspace({
 
   if (loadingPage) {
     return (
-      <div className="brutal-card flex items-center gap-3 p-6">
-        <Loader2 className="h-5 w-5 animate-spin" />
-        <span className="font-mono text-sm font-bold">
+      <div role="status" className="space-y-6">
+        <span className="sr-only">
           Cargando proyecto y sesión PO Grill-Me...
         </span>
+        <BrutalSkeleton variant="card" className="min-h-[200px]" />
+        <BrutalSkeleton variant="card" className="min-h-[260px]" />
+        <BrutalSkeleton variant="card" className="min-h-[360px]" />
       </div>
     );
   }
@@ -1665,6 +1669,12 @@ export function GrillWorkspace({
                       : 'bg-[#E2E8F0]'
                   }`}
                 >
+                  <BlurIconSwap
+                    active={latestRound.source === 'ai'}
+                    on={Sparkles}
+                    off={Cpu}
+                    size={12}
+                  />
                   {latestRound.source === 'ai'
                     ? `IA · ${latestRound.modelUsed}`
                     : 'Plantilla Fallback'}
