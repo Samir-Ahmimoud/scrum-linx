@@ -114,4 +114,45 @@ describe('cableado de punteros en /schedule', () => {
     expect(page).not.toContain("e.key === 'Delete'");
     expect(page).not.toContain("e.key === 'Backspace'");
   });
+
+  it('coloca el tramo 00:00–fin en la columna del día siguiente', () => {
+    expect(page).toContain(
+      'map[(block.dayOfWeek + 1) % 7].push({ block, start: 0, end: e })'
+    );
+    expect(page).toContain(
+      'const segRange = `${fromMin(seg.start)}–${fromMin(seg.end)}`;'
+    );
+  });
+});
+
+describe('recorte del segmento pulsado en /schedule', () => {
+  const page = read('src/app/schedule/page.tsx');
+
+  it('conserva el día y los límites del segmento pulsado', () => {
+    expect(page).toContain(
+      'const [focusedSegment, setFocusedSegment] = useState<FocusedSegment | null>(null);'
+    );
+    expect(page).toContain(
+      'setFocusedSegment({ day: d, start: seg.start, end: seg.end });'
+    );
+    expect(page).toContain('setFocusedSegment(null);');
+  });
+
+  it('recorta con el segmento pulsado y no con el bloque completo', () => {
+    expect(page).toContain('days: [focusedSegment.day],');
+    expect(page).toContain('startTime: fromMin(focusedSegment.start),');
+    expect(page).toContain('endTime: fromMin(focusedSegment.end),');
+    expect(page).not.toContain('days: [focusedBlock.dayOfWeek],');
+    expect(page).not.toContain('startTime: focusedBlock.startTime,');
+  });
+
+  it('refresca el segmento tras guardar para no reutilizar una selección obsoleta', () => {
+    const save = page.slice(
+      page.indexOf('const handleSaveBlock'),
+      page.indexOf('const overloaded')
+    );
+    expect(save).toContain('setFocusedSegment({');
+    expect(save).toContain('day: saved.dayOfWeek,');
+    expect(save).toContain('end: savedEnd > savedStart ? savedEnd : 1440,');
+  });
 });

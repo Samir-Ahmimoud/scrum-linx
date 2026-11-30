@@ -15,12 +15,27 @@ import {
   WifiOff,
   XCircle,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { RollingNumber } from '@/components/RollingNumber';
 import { BlurIconSwap } from '@/components/BlurIconSwap';
 import { BrutalSkeleton } from '@/components/BrutalSkeleton';
 import { BrutalTooltip } from '@/components/BrutalTooltip';
 import { useToast } from '@/components/ToastProvider';
+import {
+  clampTimeboxSeconds,
+  createTimeboxState,
+  elapsedSecondsAt,
+  pauseTimebox,
+  resetTimebox,
+  startTimebox,
+  type TimeboxState,
+} from '@/lib/ui/timebox-clock';
 import type {
   DailyCheckin,
   DailyProposedAction,
@@ -69,8 +84,14 @@ export default function DailyPage() {
     useState<ScheduleCapacitySummary | null>(null);
 
   // Timebox 15:00 Timer
-  const [timerRunning, setTimerRunning] = useState(false);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [timebox, setTimebox] = useState<TimeboxState>(createTimeboxState);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const timeboxRef = useRef<TimeboxState>(timebox);
+
+  const commitTimebox = useCallback((next: TimeboxState) => {
+    timeboxRef.current = next;
+    setTimebox(next);
+  }, []);
 
   // Check-in Form
   const [projectId, setProjectId] = useState<string>('');
@@ -126,12 +147,12 @@ export default function DailyPage() {
   }, [loadData]);
 
   useEffect(() => {
-    if (!timerRunning) return;
+    if (!timebox.running) return;
     const interval = setInterval(() => {
-      setElapsedSeconds((prev) => prev + 1);
+      setNowMs(Date.now());
     }, 1000);
     return () => clearInterval(interval);
-  }, [timerRunning]);
+  }, [timebox.running]);
 
   const submitDaily = async (useFallback: boolean) => {
     if (!didYesterday.trim() && !doingToday.trim() && !blockers.trim()) {
@@ -145,7 +166,10 @@ export default function DailyPage() {
 
     setSubmitting(true);
     setOfflineRetryReady(false);
-    setTimerRunning(false);
+    const submitNowMs = Date.now();
+    const pausedTimebox = pauseTimebox(timeboxRef.current, submitNowMs);
+    commitTimebox(pausedTimebox);
+    setNowMs(submitNowMs);
 
     try {
       const res = await fetch('/api/dailies', {
@@ -157,7 +181,10 @@ export default function DailyPage() {
           doingToday: doingToday.trim(),
           blockers: blockers.trim(),
           energyLevel,
-          timeboxSeconds: elapsedSeconds,
+          timeboxSeconds: clampTimeboxSeconds(
+            elapsedSecondsAt(pausedTimebox, submitNowMs)
+          ),
+          timeboxMeasured: pausedTimebox.started,
           useFallback,
         }),
       });
@@ -197,6 +224,8 @@ export default function DailyPage() {
       setDidYesterday('');
       setDoingToday('');
       setBlockers('');
+      commitTimebox(resetTimebox());
+      setNowMs(Date.now());
       showToast({
         type: 'success',
         title: 'Daily procesado por el Scrum Master',
@@ -275,7 +304,7 @@ export default function DailyPage() {
     }
   };
 
-  const clock = formatTimerClock(elapsedSeconds);
+  const clock = formatTimerClock(elapsedSecondsAt(timebox, nowMs));
   const timerLabel = clock.overtime
     ? `Timebox excedido por ${clock.mins} minutos y ${clock.secs} segundos`
     : `Tiempo restante del timebox: ${clock.mins} minutos y ${clock.secs} segundos`;
@@ -360,7 +389,7 @@ export default function DailyPage() {
             <span className="brutal-badge bg-[#0D0D0D] text-[#FFE500]">
               {clock.overtime
                 ? 'EXCEDIDO'
-                : timerRunning
+                : timebox.running
                   ? 'EN CURSO'
                   : 'PAUSADO'}
             </span>
@@ -389,23 +418,31 @@ export default function DailyPage() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setTimerRunning((prev) => !prev)}
-              aria-pressed={timerRunning}
+              onClick={() => {
+                const nextNowMs = Date.now();
+                setNowMs(nextNowMs);
+                commitTimebox(
+                  timeboxRef.current.running
+                    ? pauseTimebox(timeboxRef.current, nextNowMs)
+                    : startTimebox(timeboxRef.current, nextNowMs)
+                );
+              }}
+              aria-pressed={timebox.running}
               className="brutal-btn bg-[#FFFFFF] px-3.5 py-2 text-xs text-[#0D0D0D]"
             >
               <BlurIconSwap
-                active={timerRunning}
+                active={timebox.running}
                 on={Pause}
                 off={Play}
                 size={16}
               />
-              <span>{timerRunning ? 'Pausa' : 'Play'}</span>
+              <span>{timebox.running ? 'Pausa' : 'Play'}</span>
             </button>
             <button
               type="button"
               onClick={() => {
-                setTimerRunning(false);
-                setElapsedSeconds(0);
+                commitTimebox(resetTimebox());
+                setNowMs(Date.now());
               }}
               className="brutal-btn bg-[#0D0D0D] px-3.5 py-2 text-xs text-[#FFE500]"
             >
@@ -413,6 +450,12 @@ export default function DailyPage() {
               <span>Reset</span>
             </button>
           </div>
+          <p className="mt-2 font-mono text-[10px] font-bold">
+            {timebox.started
+              ? 'Cronómetro iniciado: este daily registra timebox medido.'
+              : 'Cronómetro sin iniciar: se registra 0 s sin medición.'}{' '}
+            Los dailies anteriores a la migración muestran timebox desconocido.
+          </p>
         </div>
       </section>
 
@@ -595,7 +638,12 @@ export default function DailyPage() {
                 }`}
               >
                 {activeCheckin.source === 'ai' ? 'IA LOCAL' : 'SM OFFLINE'} ·{' '}
-                {activeCheckin.dateIso}
+                {activeCheckin.dateIso} ·{' '}
+                {activeCheckin.timeboxMeasured === null
+                  ? 'timebox desconocido'
+                  : activeCheckin.timeboxMeasured
+                    ? `timebox ${activeCheckin.timeboxSeconds}s medido`
+                    : 'timebox 0s sin medición'}
               </span>
             )}
           </div>
@@ -763,6 +811,13 @@ export default function DailyPage() {
                   <p className="mt-1.5 font-mono text-[10px] font-bold opacity-80">
                     {item.proposedActions.length} acciones ({pendingCount}{' '}
                     pendientes)
+                  </p>
+                  <p className="mt-1 font-mono text-[10px] font-bold opacity-80">
+                    {item.timeboxMeasured === null
+                      ? 'Timebox desconocido'
+                      : item.timeboxMeasured
+                        ? `Timebox ${item.timeboxSeconds}s medido`
+                        : 'Timebox 0s sin medición'}
                   </p>
                 </button>
               );

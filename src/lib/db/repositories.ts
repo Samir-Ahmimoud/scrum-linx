@@ -63,6 +63,16 @@ export class ProtectedBlockOverlapError extends Error {
   }
 }
 
+export class ScheduleIntervalError extends Error {
+  readonly code = 'INVALID_SCHEDULE_INTERVAL' as const;
+  readonly statusCode = 400 as const;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ScheduleIntervalError';
+  }
+}
+
 interface SettingRow extends Record<string, unknown> {
   key: string;
   value_json: string;
@@ -203,6 +213,7 @@ interface DailyCheckinRow extends Record<string, unknown> {
   blockers: string;
   energy_level: number;
   timebox_seconds: number;
+  timebox_measured: number | null;
   sm_summary: string;
   proposed_actions_json: string;
   source: 'ai' | 'fallback';
@@ -533,6 +544,10 @@ function mapDailyCheckin(row: DailyCheckinRow): DailyCheckin {
     blockers: row.blockers,
     energyLevel: Number(row.energy_level),
     timeboxSeconds: Number(row.timebox_seconds),
+    timeboxMeasured:
+      row.timebox_measured === null || row.timebox_measured === undefined
+        ? null
+        : Number(row.timebox_measured) === 1,
     smSummary: row.sm_summary,
     proposedActions: safeParseJson<DailyProposedAction[]>(
       row.proposed_actions_json,
@@ -1318,6 +1333,15 @@ export function saveKanbanColumns(
           task.column_id !== targetLeaf.id ||
           task.status !== targetLeaf.category
         ) {
+          if (task.status !== targetLeaf.category) {
+            recordSprintStatusEventTx(
+              db,
+              task.id,
+              task.status,
+              targetLeaf.category,
+              now
+            );
+          }
           updateTaskCol.run(targetLeaf.id, targetLeaf.category, now, task.id);
         }
       }
@@ -1786,7 +1810,7 @@ export function getTaskById(id: string): Task | null {
   return row ? mapTask(row) : null;
 }
 
-export function createTask(input: {
+export interface CreateTaskInput {
   projectId: string;
   epicId?: string | null;
   storyId?: string | null;
@@ -1799,8 +1823,9 @@ export function createTask(input: {
   estimatedHours?: number;
   estimatedMinutes?: number;
   aiDecisionMeta?: TaskAiDecisionMeta | null;
-}): Task {
-  const db = getDb();
+}
+
+export function createTaskTx(db: DatabaseSync, input: CreateTaskInput): Task {
   const now = nowIso();
   const id = makeId('task');
   const duration = normalizeDuration({
@@ -1808,81 +1833,84 @@ export function createTask(input: {
     estimatedMinutes: input.estimatedMinutes,
   });
 
-  runInTransaction(db, () => {
-    const project = toPlainOrNull<{ id: string }>(
-      db.prepare('SELECT id FROM projects WHERE id = ?').get(input.projectId)
-    );
-    if (!project) {
-      throw new Error(`Project not found: ${input.projectId}`);
+  const project = toPlainOrNull<{ id: string }>(
+    db.prepare('SELECT id FROM projects WHERE id = ?').get(input.projectId)
+  );
+  if (!project) {
+    throw new Error(`Project not found: ${input.projectId}`);
+  }
+
+  const { column: targetColumn, status } = resolveLeafColumnTx(
+    db,
+    input.projectId,
+    {
+      columnId: input.columnId,
+      status: input.status ?? 'backlog',
     }
+  );
 
-    const { column: targetColumn, status } = resolveLeafColumnTx(
-      db,
-      input.projectId,
-      {
-        columnId: input.columnId,
-        status: input.status ?? 'backlog',
-      }
-    );
-
-    assertWipAllowsEntryTx(db, {
-      projectId: input.projectId,
-      oldStatus: null,
-      oldColumnId: null,
-      targetStatus: status,
-      targetColumn,
-    });
-
-    const nextNum = getNextCodeNumber(db, 'tasks', input.projectId, 'T');
-    const code = `T-${padCode(nextNum)}`;
-
-    const maxPosRow = toPlainOrNull<{ max_pos: number | null }>(
-      db
-        .prepare(
-          'SELECT MAX(position) AS max_pos FROM tasks WHERE project_id = ? AND status = ? AND deleted_at IS NULL'
-        )
-        .get(input.projectId, status)
-    );
-    const nextPos =
-      maxPosRow && maxPosRow.max_pos !== null ? Number(maxPosRow.max_pos) + 1 : 0;
-
-    db.prepare(`
-      INSERT INTO tasks (
-        id, project_id, epic_id, story_id, column_id, code, title, description, status, priority,
-        story_points, estimated_minutes, estimated_hours, position, ai_decision_meta_json, deleted_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      id,
-      input.projectId,
-      input.epicId ?? null,
-      input.storyId ?? null,
-      targetColumn?.id ?? null,
-      code,
-      input.title.trim(),
-      (input.description ?? '').trim(),
-      status,
-      input.priority ?? 'medium',
-      Math.max(0, Math.floor(input.storyPoints ?? 2)),
-      duration.estimatedMinutes,
-      duration.estimatedHours,
-      nextPos,
-      input.aiDecisionMeta ? JSON.stringify(input.aiDecisionMeta) : null,
-      null,
-      now,
-      now
-    );
-
-    db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(
-      now,
-      input.projectId
-    );
+  assertWipAllowsEntryTx(db, {
+    projectId: input.projectId,
+    oldStatus: null,
+    oldColumnId: null,
+    targetStatus: status,
+    targetColumn,
   });
+
+  const nextNum = getNextCodeNumber(db, 'tasks', input.projectId, 'T');
+  const code = `T-${padCode(nextNum)}`;
+
+  const maxPosRow = toPlainOrNull<{ max_pos: number | null }>(
+    db
+      .prepare(
+        'SELECT MAX(position) AS max_pos FROM tasks WHERE project_id = ? AND status = ? AND deleted_at IS NULL'
+      )
+      .get(input.projectId, status)
+  );
+  const nextPos =
+    maxPosRow && maxPosRow.max_pos !== null ? Number(maxPosRow.max_pos) + 1 : 0;
+
+  db.prepare(`
+    INSERT INTO tasks (
+      id, project_id, epic_id, story_id, column_id, code, title, description, status, priority,
+      story_points, estimated_minutes, estimated_hours, position, ai_decision_meta_json, deleted_at, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    id,
+    input.projectId,
+    input.epicId ?? null,
+    input.storyId ?? null,
+    targetColumn?.id ?? null,
+    code,
+    input.title.trim(),
+    (input.description ?? '').trim(),
+    status,
+    input.priority ?? 'medium',
+    Math.max(0, Math.floor(input.storyPoints ?? 2)),
+    duration.estimatedMinutes,
+    duration.estimatedHours,
+    nextPos,
+    input.aiDecisionMeta ? JSON.stringify(input.aiDecisionMeta) : null,
+    null,
+    now,
+    now
+  );
+
+  db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(
+    now,
+    input.projectId
+  );
 
   const created = getTaskById(id);
   if (!created) {
     throw new Error('Failed to load created task.');
   }
   return created;
+}
+
+export function createTask(input: CreateTaskInput): Task {
+  const db = getDb();
+  return runInTransaction(db, () => createTaskTx(db, input));
 }
 
 function compactColumnPositions(
@@ -1893,6 +1921,42 @@ function compactColumnPositions(
   orderedIds.forEach((taskId, index) => {
     stmt.run(index, taskId);
   });
+}
+
+function recordSprintStatusEventTx(
+  db: DatabaseSync,
+  taskId: string,
+  fromStatus: TaskStatus,
+  toStatus: TaskStatus,
+  occurredAt: string
+): void {
+  const sprints = toPlainList<{ sprint_id: string; story_points: number }>(
+    db
+      .prepare(
+        `SELECT st.sprint_id AS sprint_id, st.story_points AS story_points
+         FROM sprint_tasks st
+         INNER JOIN sprints s ON s.id = st.sprint_id
+         WHERE st.task_id = ? AND s.status = 'active'`
+      )
+      .all(taskId)
+  );
+  if (sprints.length === 0) return;
+  const stmt = db.prepare(`
+    INSERT OR IGNORE INTO sprint_task_events (
+      id, sprint_id, task_id, from_status, to_status, story_points, occurred_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+  for (const row of sprints) {
+    stmt.run(
+      `sprint_event_${crypto.randomUUID()}`,
+      row.sprint_id,
+      taskId,
+      fromStatus,
+      toStatus,
+      Number(row.story_points),
+      occurredAt
+    );
+  }
 }
 
 export function updateTaskWithReorder(
@@ -2060,6 +2124,10 @@ export function updateTaskWithReorder(
       compactColumnPositions(db, oldSiblings);
     }
 
+    if (targetStatus !== oldStatus) {
+      recordSprintStatusEventTx(db, id, oldStatus, targetStatus, now);
+    }
+
     db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(
       now,
       existing.project_id
@@ -2152,6 +2220,16 @@ function restoreSingleTaskTx(
      SET deleted_at = NULL, status = ?, column_id = ?, position = ?, updated_at = ?
      WHERE id = ?`
   ).run(targetStatus, targetColumnId, nextPos, now, deletedTask.id);
+
+  if (targetStatus !== deletedTask.status) {
+    recordSprintStatusEventTx(
+      db,
+      deletedTask.id,
+      deletedTask.status,
+      targetStatus,
+      now
+    );
+  }
 
   return { restoredToTodo };
 }
@@ -2499,37 +2577,59 @@ export function updateScheduleBlock(
   }>
 ): LifeScheduleBlock | null {
   const db = getDb();
-  const existing = toPlainOrNull<LifeScheduleBlockRow>(
-    db.prepare('SELECT * FROM life_schedule_blocks WHERE id = ?').get(id)
-  );
-  if (!existing) return null;
 
-  const now = nowIso();
-  db.prepare(`
-    UPDATE life_schedule_blocks
-    SET day_of_week = ?, start_time = ?, end_time = ?, block_type = ?, label = ?, is_protected = ?, updated_at = ?
-    WHERE id = ?
-  `).run(
-    patch.dayOfWeek !== undefined
-      ? Math.min(6, Math.max(0, Math.floor(patch.dayOfWeek)))
-      : existing.day_of_week,
-    patch.startTime ?? existing.start_time,
-    patch.endTime ?? existing.end_time,
-    patch.blockType ?? existing.block_type,
-    patch.label !== undefined ? patch.label.trim() : existing.label,
-    patch.isProtected !== undefined
-      ? patch.isProtected
-        ? 1
-        : 0
-      : existing.is_protected,
-    now,
-    id
-  );
+  return runInTransaction(db, () => {
+    const existing = toPlainOrNull<LifeScheduleBlockRow>(
+      db.prepare('SELECT * FROM life_schedule_blocks WHERE id = ?').get(id)
+    );
+    if (!existing) return null;
 
-  const updated = toPlainOrNull<LifeScheduleBlockRow>(
-    db.prepare('SELECT * FROM life_schedule_blocks WHERE id = ?').get(id)
-  );
-  return updated ? mapScheduleBlock(updated) : null;
+    const nextDay =
+      patch.dayOfWeek !== undefined
+        ? Math.min(6, Math.max(0, Math.floor(patch.dayOfWeek)))
+        : existing.day_of_week;
+    const nextStart = patch.startTime ?? existing.start_time;
+    const nextEnd = patch.endTime ?? existing.end_time;
+    const nextType = patch.blockType ?? existing.block_type;
+    const nextLabel =
+      patch.label !== undefined ? patch.label.trim() : existing.label;
+    const nextProtected =
+      patch.isProtected !== undefined
+        ? patch.isProtected
+          ? 1
+          : 0
+        : existing.is_protected;
+
+    assertValidScheduleInterval(nextStart, nextEnd);
+    const locationChanged =
+      nextDay !== existing.day_of_week ||
+      nextStart !== existing.start_time ||
+      nextEnd !== existing.end_time;
+    if (locationChanged) {
+      assertNoProtectedOverlapForBlockTx(db, id, nextDay, nextStart, nextEnd);
+    }
+
+    const now = nowIso();
+    db.prepare(`
+      UPDATE life_schedule_blocks
+      SET day_of_week = ?, start_time = ?, end_time = ?, block_type = ?, label = ?, is_protected = ?, updated_at = ?
+      WHERE id = ?
+    `).run(
+      nextDay,
+      nextStart,
+      nextEnd,
+      nextType,
+      nextLabel,
+      nextProtected,
+      now,
+      id
+    );
+
+    const updated = toPlainOrNull<LifeScheduleBlockRow>(
+      db.prepare('SELECT * FROM life_schedule_blocks WHERE id = ?').get(id)
+    );
+    return updated ? mapScheduleBlock(updated) : null;
+  });
 }
 
 export function replaceScheduleBlocks(
@@ -2720,6 +2820,7 @@ export function createDailyCheckin(input: {
   blockers: string;
   energyLevel: number;
   timeboxSeconds: number;
+  timeboxMeasured?: boolean | null;
   smSummary: string;
   proposedActions: DailyProposedAction[];
   source: 'ai' | 'fallback';
@@ -2731,8 +2832,8 @@ export function createDailyCheckin(input: {
   db.prepare(`
     INSERT INTO daily_checkins (
       id, project_id, date_iso, did_yesterday, doing_today, blockers,
-      energy_level, timebox_seconds, sm_summary, proposed_actions_json, source, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      energy_level, timebox_seconds, timebox_measured, sm_summary, proposed_actions_json, source, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
     input.projectId,
@@ -2742,6 +2843,11 @@ export function createDailyCheckin(input: {
     input.blockers.trim(),
     Math.min(5, Math.max(1, Math.floor(input.energyLevel))),
     Math.max(0, Math.floor(input.timeboxSeconds)),
+    input.timeboxMeasured === undefined || input.timeboxMeasured === null
+      ? null
+      : input.timeboxMeasured
+        ? 1
+        : 0,
     input.smSummary.trim(),
     JSON.stringify(input.proposedActions),
     input.source,
@@ -3056,43 +3162,77 @@ function minutesToTime(min: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-function subtractInterval(
-  intervals: Array<[number, number]>,
+interface ScheduleSegment {
+  day: number;
+  start: number;
+  end: number;
+}
+
+function scheduleBlockSegments(
+  row: { start_time: string; end_time: string; label?: string },
+  day: number
+): ScheduleSegment[] {
+  const start = parseTimeToMinutes(row.start_time);
+  const end = parseTimeToMinutes(row.end_time);
+  if (end === start) {
+    throw new ScheduleIntervalError(
+      `El bloque "${row.label ?? row.start_time}" tiene inicio y fin iguales (${row.start_time}); el tramo es ambiguo y no se puede recortar sin borrar tiempo protegido. Corrige el bloque antes de continuar.`
+    );
+  }
+  if (end > start) {
+    return [{ day, start, end }];
+  }
+  return [
+    { day, start, end: 1440 },
+    { day: (day + 1) % 7, start: 0, end },
+  ];
+}
+
+function segmentsOverlap(a: ScheduleSegment, b: ScheduleSegment): boolean {
+  return a.day === b.day && a.start < b.end && b.start < a.end;
+}
+
+function subtractSegment(
+  segment: ScheduleSegment,
   cutStart: number,
   cutEnd: number
-): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
-  for (const [s, e] of intervals) {
-    if (e <= cutStart || s >= cutEnd) {
-      out.push([s, e]);
-      continue;
-    }
-    if (s < cutStart) out.push([s, cutStart]);
-    if (e > cutEnd) out.push([cutEnd, e]);
-  }
+): ScheduleSegment[] {
+  if (segment.end <= cutStart || segment.start >= cutEnd) return [segment];
+  const out: ScheduleSegment[] = [];
+  if (segment.start < cutStart) out.push({ ...segment, end: cutStart });
+  if (segment.end > cutEnd) out.push({ ...segment, start: cutEnd });
   return out;
 }
 
-function scheduleBlockIntervals(
-  row: LifeScheduleBlockRow
-): Array<[number, number]> {
-  const bs = parseTimeToMinutes(row.start_time);
-  const be = parseTimeToMinutes(row.end_time);
-  if (be <= bs) {
-    return [
-      [bs, 1440],
-      [0, be],
-    ];
+function mergeScheduleSegments(segments: ScheduleSegment[]): ScheduleSegment[] {
+  const sorted = [...segments].sort((a, b) => a.day - b.day || a.start - b.start);
+  const merged: ScheduleSegment[] = [];
+  for (const segment of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && last.end === segment.start) {
+      if (last.day === segment.day) {
+        last.end = segment.end;
+        continue;
+      }
+      if (last.end === 1440 && last.day === (segment.day + 6) % 7) {
+        last.end = segment.end;
+        continue;
+      }
+    }
+    merged.push({ ...segment });
   }
-  return [[bs, be]];
+  return merged;
 }
 
-function intervalsOverlap(
-  a: Array<[number, number]>,
-  b: Array<[number, number]>
-): boolean {
-  return a.some(([aStart, aEnd]) =>
-    b.some(([bStart, bEnd]) => aStart < bEnd && bStart < aEnd)
+function orderScheduleSegments(
+  segments: ScheduleSegment[],
+  anchorDay: number
+): ScheduleSegment[] {
+  return [...segments].sort(
+    (a, b) =>
+      Number(a.day !== anchorDay) - Number(b.day !== anchorDay) ||
+      a.day - b.day ||
+      a.start - b.start
   );
 }
 
@@ -3102,19 +3242,70 @@ function assertNoProtectedOverlapTx(
   startMin: number,
   endMin: number
 ): void {
-  const target: Array<[number, number]> = [[startMin, endMin]];
   for (const day of days) {
+    const target: ScheduleSegment = { day, start: startMin, end: endMin };
     const rows = toPlainList<LifeScheduleBlockRow>(
       db
         .prepare(
-          'SELECT * FROM life_schedule_blocks WHERE day_of_week = ? AND is_protected = 1'
+          'SELECT * FROM life_schedule_blocks WHERE day_of_week IN (?, ?) AND is_protected = 1'
         )
-        .all(day)
+        .all(day, (day + 6) % 7)
     );
     for (const row of rows) {
-      if (intervalsOverlap(scheduleBlockIntervals(row), target)) {
+      const overlap = scheduleBlockSegments(row, row.day_of_week).find((piece) =>
+        segmentsOverlap(piece, target)
+      );
+      if (overlap) {
         throw new ProtectedBlockOverlapError(
-          `La franja ${minutesToTime(startMin)}–${minutesToTime(endMin)} se solapa con el bloque protegido "${row.label}" del día ${SCHEDULE_DAY_NAMES[day] ?? day}. Quita esa franja explícitamente o elige otro horario.`
+          `La franja ${minutesToTime(startMin)}–${minutesToTime(endMin)} del día ${SCHEDULE_DAY_NAMES[day] ?? day} se solapa con el bloque protegido "${row.label}" (${row.start_time}–${row.end_time} del día ${SCHEDULE_DAY_NAMES[row.day_of_week] ?? row.day_of_week}). Quita esa franja explícitamente o elige otro horario.`
+        );
+      }
+    }
+  }
+}
+
+function assertValidScheduleInterval(
+  startTime: string,
+  endTime: string
+): void {
+  const startMin = parseTimeToMinutes(startTime);
+  const endMin = parseTimeToMinutes(endTime);
+  if (startMin >= 24 * 60) {
+    throw new ScheduleIntervalError('La hora de inicio no puede ser 24:00.');
+  }
+  if (startMin === endMin) {
+    throw new ScheduleIntervalError(
+      'La hora de fin debe ser distinta a la de inicio.'
+    );
+  }
+}
+
+function assertNoProtectedOverlapForBlockTx(
+  db: DatabaseSync,
+  blockId: string,
+  day: number,
+  startTime: string,
+  endTime: string
+): void {
+  const candidate = scheduleBlockSegments(
+    { start_time: startTime, end_time: endTime },
+    day
+  );
+  for (const segment of candidate) {
+    const rows = toPlainList<LifeScheduleBlockRow>(
+      db
+        .prepare(
+          'SELECT * FROM life_schedule_blocks WHERE day_of_week IN (?, ?) AND is_protected = 1 AND id <> ?'
+        )
+        .all(segment.day, (segment.day + 6) % 7, blockId)
+    );
+    for (const row of rows) {
+      const overlap = scheduleBlockSegments(row, row.day_of_week).find((piece) =>
+        segmentsOverlap(piece, segment)
+      );
+      if (overlap) {
+        throw new ProtectedBlockOverlapError(
+          `El bloque ${startTime}–${endTime} se solapa con el bloque protegido "${row.label}" del día ${SCHEDULE_DAY_NAMES[overlap.day] ?? overlap.day}. Ajusta el horario o elige otro día.`
         );
       }
     }
@@ -3134,49 +3325,73 @@ function cutScheduleRangeTx(
     throw new Error('La hora de fin debe ser posterior a la de inicio.');
   }
   const now = nowIso();
-  let affected = 0;
+  const affected = new Set<string>();
 
   for (const day of days) {
     const rows = toPlainList<LifeScheduleBlockRow>(
       db
-        .prepare('SELECT * FROM life_schedule_blocks WHERE day_of_week = ?')
-        .all(day)
+        .prepare(
+          'SELECT * FROM life_schedule_blocks WHERE day_of_week IN (?, ?) ORDER BY day_of_week ASC, start_time ASC'
+        )
+        .all(day, (day + 6) % 7)
     );
     for (const row of rows) {
       if (blockTypes && blockTypes.length > 0 && !blockTypes.includes(row.block_type)) {
         continue;
       }
-      const original = scheduleBlockIntervals(row);
-      const pieces = original
-        .reduce<Array<[number, number]>>(
-          (acc, iv) => acc.concat(subtractInterval([iv], cutStart, cutEnd)),
-          []
-        )
-        .filter(([s, e]) => e > s);
+      const original = orderScheduleSegments(
+        scheduleBlockSegments(row, row.day_of_week),
+        row.day_of_week
+      );
+      const pieces = orderScheduleSegments(
+        mergeScheduleSegments(
+          original.reduce<ScheduleSegment[]>(
+            (acc, segment) =>
+              acc.concat(
+                segment.day === day
+                  ? subtractSegment(segment, cutStart, cutEnd)
+                  : [segment]
+              ),
+            []
+          )
+        ),
+        row.day_of_week
+      );
       const unchanged =
         pieces.length === original.length &&
-        pieces.every(([s, e], i) => s === original[i][0] && e === original[i][1]);
+        pieces.every(
+          (piece, i) =>
+            piece.day === original[i].day &&
+            piece.start === original[i].start &&
+            piece.end === original[i].end
+        );
       if (unchanged) continue;
 
-      affected += 1;
+      affected.add(row.id);
       if (pieces.length === 0) {
         db.prepare('DELETE FROM life_schedule_blocks WHERE id = ?').run(row.id);
         continue;
       }
       const [first, ...others] = pieces;
       db.prepare(
-        'UPDATE life_schedule_blocks SET start_time = ?, end_time = ?, updated_at = ? WHERE id = ?'
-      ).run(minutesToTime(first[0]), minutesToTime(first[1]), now, row.id);
-      for (const [s, e] of others) {
+        'UPDATE life_schedule_blocks SET day_of_week = ?, start_time = ?, end_time = ?, updated_at = ? WHERE id = ?'
+      ).run(
+        first.day,
+        minutesToTime(first.start),
+        minutesToTime(first.end),
+        now,
+        row.id
+      );
+      for (const piece of others) {
         db.prepare(`
           INSERT INTO life_schedule_blocks (
             id, day_of_week, start_time, end_time, block_type, label, is_protected, created_at, updated_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           makeId('sched'),
-          row.day_of_week,
-          minutesToTime(s),
-          minutesToTime(e),
+          piece.day,
+          minutesToTime(piece.start),
+          minutesToTime(piece.end),
           row.block_type,
           row.label,
           row.is_protected,
@@ -3186,7 +3401,7 @@ function cutScheduleRangeTx(
       }
     }
   }
-  return affected;
+  return affected.size;
 }
 
 export function cutScheduleRange(input: {

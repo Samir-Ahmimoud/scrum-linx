@@ -24,6 +24,7 @@ const CreateDailySchema = z.object({
   blockers: z.string().max(4000).optional().default(''),
   energyLevel: z.number().int().min(1).max(5).optional().default(3),
   timeboxSeconds: z.number().int().min(0).max(3600).optional().default(0),
+  timeboxMeasured: z.boolean().optional(),
   useFallback: z.boolean().optional().default(false),
 });
 
@@ -88,6 +89,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       blockers: parsed.blockers,
       energyLevel: parsed.energyLevel,
       timeboxSeconds: parsed.timeboxSeconds,
+      timeboxMeasured: parsed.timeboxMeasured ?? null,
       smSummary: analysis.smSummary,
       proposedActions: analysis.proposedActions,
       source: analysis.source,

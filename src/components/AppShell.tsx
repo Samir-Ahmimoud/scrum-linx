@@ -4,6 +4,7 @@ import {
   Bot,
   CalendarClock,
   Cpu,
+  Flag,
   FolderPlus,
   Kanban,
   LayoutDashboard,
@@ -66,6 +67,12 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Daily SM',
     icon: Timer,
     match: (pathname) => pathname.startsWith('/daily'),
+  },
+  {
+    href: '/sprints',
+    label: 'Sprints',
+    icon: Flag,
+    match: (pathname) => pathname.startsWith('/sprints'),
   },
   {
     href: '/integrations',

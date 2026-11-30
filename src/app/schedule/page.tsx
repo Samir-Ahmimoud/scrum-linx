@@ -6,6 +6,7 @@ import {
   Eraser,
   Loader2,
   Paintbrush,
+  Save,
   Shield,
   Trash2,
   X,
@@ -56,8 +57,50 @@ function round1(val: number): number {
   return Math.round(val * 10) / 10;
 }
 
+type ScheduleBlockPatch = Partial<
+  Pick<
+    LifeScheduleBlock,
+    'dayOfWeek' | 'startTime' | 'endTime' | 'blockType' | 'label' | 'isProtected'
+  >
+>;
+
+function buildBlockPatch(
+  block: LifeScheduleBlock,
+  next: ScheduleBlockPatch
+): ScheduleBlockPatch | null {
+  const patch: ScheduleBlockPatch = {};
+  if (next.dayOfWeek !== undefined && next.dayOfWeek !== block.dayOfWeek) {
+    patch.dayOfWeek = next.dayOfWeek;
+  }
+  if (next.startTime !== undefined && next.startTime !== block.startTime) {
+    patch.startTime = next.startTime;
+  }
+  if (next.endTime !== undefined && next.endTime !== block.endTime) {
+    patch.endTime = next.endTime;
+  }
+  if (next.blockType !== undefined && next.blockType !== block.blockType) {
+    patch.blockType = next.blockType;
+  }
+  if (next.label !== undefined && next.label !== block.label) {
+    patch.label = next.label;
+  }
+  if (
+    next.isProtected !== undefined &&
+    next.isProtected !== block.isProtected
+  ) {
+    patch.isProtected = next.isProtected;
+  }
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
 interface Segment {
   block: LifeScheduleBlock;
+  start: number;
+  end: number;
+}
+
+interface FocusedSegment {
+  day: number;
   start: number;
   end: number;
 }
@@ -79,6 +122,16 @@ export default function SchedulePage() {
   const [label, setLabel] = useState('');
   const [isProtected, setIsProtected] = useState(false);
   const [focusedBlock, setFocusedBlock] = useState<LifeScheduleBlock | null>(null);
+  const [focusedSegment, setFocusedSegment] = useState<FocusedSegment | null>(null);
+  const [editDay, setEditDay] = useState(0);
+  const [editStart, setEditStart] = useState('09:00');
+  const [editEnd, setEditEnd] = useState('10:00');
+  const [editEndAtMidnight, setEditEndAtMidnight] = useState(false);
+  const [editType, setEditType] = useState<ScheduleBlockType>('empresa');
+  const [editLabel, setEditLabel] = useState('');
+  const [editProtected, setEditProtected] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
 
   const dragRef = useRef<{ day: number; slot: number } | null>(null);
   const dragMovedRef = useRef(false);
@@ -148,10 +201,28 @@ export default function SchedulePage() {
   useEffect(() => {
     if (!focusedBlock) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setFocusedBlock(null);
+      if (event.key === 'Escape') {
+        setFocusedBlock(null);
+        setFocusedSegment(null);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, [focusedBlock]);
+
+  useEffect(() => {
+    if (!focusedBlock) {
+      setEditError(null);
+      return;
+    }
+    setEditDay(focusedBlock.dayOfWeek);
+    setEditStart(focusedBlock.startTime);
+    setEditEndAtMidnight(focusedBlock.endTime === '24:00');
+    setEditEnd(focusedBlock.endTime === '24:00' ? '23:59' : focusedBlock.endTime);
+    setEditType(focusedBlock.blockType);
+    setEditLabel(focusedBlock.label);
+    setEditProtected(focusedBlock.isProtected);
+    setEditError(null);
   }, [focusedBlock]);
 
   const segmentsByDay = useMemo(() => {
@@ -163,7 +234,9 @@ export default function SchedulePage() {
         map[block.dayOfWeek].push({ block, start: s, end: e });
       } else {
         map[block.dayOfWeek].push({ block, start: s, end: 1440 });
-        if (e > 0) map[block.dayOfWeek].push({ block, start: 0, end: e });
+        if (e > 0) {
+          map[(block.dayOfWeek + 1) % 7].push({ block, start: 0, end: e });
+        }
       }
     }
     return map;
@@ -186,6 +259,7 @@ export default function SchedulePage() {
     setEndMin(next.endMin);
     setHasRange(true);
     setFocusedBlock(null);
+    setFocusedSegment(null);
   };
 
   const slotFromPointer = (event: ReactPointerEvent<HTMLElement>): number => {
@@ -263,6 +337,15 @@ export default function SchedulePage() {
   };
 
   const rangeValid = hasRange && endMin > startMin && selectedDays.length > 0;
+
+  const editEndValue = editEndAtMidnight ? '24:00' : editEnd;
+  const editStartMin = toMin(editStart);
+  const editEndMin = toMin(editEndValue);
+  const editOvernight = editEndMin < editStartMin;
+  const editValid =
+    editLabel.trim().length > 0 &&
+    editStartMin < 1440 &&
+    editEndMin !== editStartMin;
 
   const callApi = async (
     url: string,
@@ -363,11 +446,85 @@ export default function SchedulePage() {
       }
       applyResponse(data);
       setFocusedBlock(null);
+      setFocusedSegment(null);
       showToast({ type: 'warning', title: `Bloque "${block.label}" eliminado` });
     } catch {
       showToast({ type: 'error', title: 'Error de red al eliminar' });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const closeBlockEditor = () => {
+    setFocusedBlock(null);
+    setFocusedSegment(null);
+    setEditError(null);
+  };
+
+  const handleSaveBlock = async () => {
+    if (!focusedBlock) return;
+    if (!editValid) {
+      setEditError(
+        'Revisa los campos: la etiqueta es obligatoria y el fin debe ser distinto al inicio.'
+      );
+      return;
+    }
+    const patch = buildBlockPatch(focusedBlock, {
+      dayOfWeek: editDay,
+      startTime: editStart,
+      endTime: editEndValue,
+      blockType: editType,
+      label: editLabel.trim(),
+      isProtected: editProtected,
+    });
+    if (!patch) {
+      showToast({ type: 'info', title: 'Sin cambios que guardar' });
+      return;
+    }
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      const res = await fetch(`/api/schedule/${focusedBlock.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEditError(
+          data.error ?? 'No se pudo guardar el bloque. Tus cambios siguen aquí.'
+        );
+        showToast({
+          type: 'error',
+          title:
+            res.status === 409
+              ? 'Conflicto con bloque protegido'
+              : 'Cambios rechazados por la API',
+          message: data.error,
+        });
+        return;
+      }
+      applyResponse(data);
+      if (data.block) {
+        const saved = data.block as LifeScheduleBlock;
+        setFocusedBlock(data.block as LifeScheduleBlock);
+        const savedStart = toMin(saved.startTime);
+        const savedEnd = toMin(saved.endTime);
+        setFocusedSegment({
+          day: saved.dayOfWeek,
+          start: savedStart,
+          end: savedEnd > savedStart ? savedEnd : 1440,
+        });
+      }
+      showToast({
+        type: 'success',
+        title: `Bloque "${editLabel.trim()}" actualizado`,
+      });
+    } catch {
+      setEditError('Error de red al guardar. Tus cambios siguen aquí.');
+      showToast({ type: 'error', title: 'Error de red al guardar el bloque' });
+    } finally {
+      setEditSaving(false);
     }
   };
 
@@ -661,31 +818,193 @@ export default function SchedulePage() {
         )}
 
         {focusedBlock && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-2 border-[var(--border-color)] bg-[var(--bg-surface-muted)] p-3">
-            <span className="font-mono text-xs font-bold">
-              {DAY_OF_WEEK_LABELS[focusedBlock.dayOfWeek]} ·{' '}
-              {focusedBlock.startTime}–{focusedBlock.endTime} ·{' '}
-              {focusedBlock.label}
-            </span>
-            <div className="flex gap-2">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleSaveBlock();
+            }}
+            aria-label={`Editar bloque ${focusedBlock.label}`}
+            className="space-y-3 border-2 border-[var(--border-color)] bg-[var(--bg-surface-muted)] p-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-xs font-bold">
+                Editando {DAY_OF_WEEK_LABELS[focusedBlock.dayOfWeek]} ·{' '}
+                {focusedBlock.startTime}–{focusedBlock.endTime} ·{' '}
+                {focusedBlock.label}
+              </span>
+              <button
+                type="button"
+                aria-label="Cerrar editor de bloque"
+                onClick={closeBlockEditor}
+                className="brutal-btn brutal-btn-secondary px-2 py-1"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label
+                  htmlFor="block-day"
+                  className="mb-1 block font-mono text-[10px] font-bold uppercase brutal-text-muted"
+                >
+                  Día
+                </label>
+                <select
+                  id="block-day"
+                  value={editDay}
+                  onChange={(event) => setEditDay(Number(event.target.value))}
+                  className="brutal-input py-1.5 font-mono text-sm"
+                >
+                  {DAY_OF_WEEK_LABELS.map((name, index) => (
+                    <option key={name} value={index}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="block-start"
+                  className="mb-1 block font-mono text-[10px] font-bold uppercase brutal-text-muted"
+                >
+                  Inicio
+                </label>
+                <input
+                  id="block-start"
+                  type="time"
+                  step={900}
+                  value={editStart}
+                  onChange={(event) => setEditStart(event.target.value)}
+                  className="brutal-input py-1.5 font-mono text-sm"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="block-end"
+                  className="mb-1 block font-mono text-[10px] font-bold uppercase brutal-text-muted"
+                >
+                  Fin
+                </label>
+                <input
+                  id="block-end"
+                  type="time"
+                  step={900}
+                  value={editEnd}
+                  disabled={editEndAtMidnight}
+                  onChange={(event) => setEditEnd(event.target.value)}
+                  aria-describedby="block-end-hint"
+                  className="brutal-input py-1.5 font-mono text-sm disabled:opacity-60"
+                />
+                <label
+                  htmlFor="block-end-midnight"
+                  className="mt-1 flex items-center gap-1.5 font-mono text-[10px] font-bold"
+                >
+                  <input
+                    id="block-end-midnight"
+                    type="checkbox"
+                    checked={editEndAtMidnight}
+                    onChange={(event) =>
+                      setEditEndAtMidnight(event.target.checked)
+                    }
+                  />
+                  Termina a las 24:00
+                </label>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label
+                  htmlFor="block-type"
+                  className="mb-1 block font-mono text-[10px] font-bold uppercase brutal-text-muted"
+                >
+                  Tipo
+                </label>
+                <select
+                  id="block-type"
+                  value={editType}
+                  onChange={(event) =>
+                    setEditType(event.target.value as ScheduleBlockType)
+                  }
+                  className="brutal-input py-1.5 font-mono text-sm"
+                >
+                  {BLOCK_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {SCHEDULE_BLOCK_META[type].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="min-w-[160px] flex-1">
+                <label
+                  htmlFor="block-label"
+                  className="mb-1 block font-mono text-[10px] font-bold uppercase brutal-text-muted"
+                >
+                  Etiqueta
+                </label>
+                <input
+                  id="block-label"
+                  type="text"
+                  value={editLabel}
+                  onChange={(event) => setEditLabel(event.target.value)}
+                  className="brutal-input py-1.5 text-sm"
+                />
+              </div>
+              <label
+                htmlFor="block-protected"
+                className="flex items-center gap-1.5 pb-2 font-mono text-xs font-bold"
+              >
+                <input
+                  id="block-protected"
+                  type="checkbox"
+                  checked={editProtected}
+                  onChange={(event) => setEditProtected(event.target.checked)}
+                />
+                Protegido
+              </label>
+            </div>
+
+            <p
+              id="block-end-hint"
+              className="font-mono text-[10px] brutal-text-muted"
+            >
+              El input de hora no admite 24:00: marca la casilla para terminar
+              el día. Un fin menor que el inicio se guarda como bloque nocturno.
+            </p>
+
+            {editOvernight && (
+              <p className="font-mono text-[10px] font-bold">
+                Bloque nocturno: {editStart}–{editEndValue} cruza la medianoche.
+              </p>
+            )}
+
+            {editError && (
+              <p
+                role="alert"
+                className="border-2 border-[var(--border-color)] bg-[var(--accent-coral)] p-2 text-xs font-bold text-[#0D0D0D]"
+              >
+                {editError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={busy}
-                onClick={() =>
+                onClick={() => {
+                  if (!focusedSegment) return;
                   void callApi(
                     '/api/schedule/cut',
                     {
-                      days: [focusedBlock.dayOfWeek],
-                      startTime: focusedBlock.startTime,
-                      endTime:
-                        toMin(focusedBlock.endTime) > toMin(focusedBlock.startTime)
-                          ? focusedBlock.endTime
-                          : '24:00',
+                      days: [focusedSegment.day],
+                      startTime: fromMin(focusedSegment.start),
+                      endTime: fromMin(focusedSegment.end),
                       blockTypes: [focusedBlock.blockType],
                     },
                     () => 'Franja quitada solo en este día'
-                  ).then(() => setFocusedBlock(null))
-                }
+                  ).then(() => closeBlockEditor());
+                }}
                 className="brutal-btn brutal-btn-secondary px-2.5 py-1 text-xs"
               >
                 <Eraser className="h-3.5 w-3.5" />
@@ -701,15 +1020,35 @@ export default function SchedulePage() {
                 <span>Eliminar bloque</span>
               </button>
               <button
+                type="submit"
+                disabled={editSaving || busy}
+                className="brutal-btn brutal-btn-lime px-2.5 py-1 text-xs"
+              >
+                {editSaving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                <span>{editSaving ? 'Guardando...' : 'Guardar cambios'}</span>
+              </button>
+              <button
                 type="button"
-                aria-label="Cerrar"
-                onClick={() => setFocusedBlock(null)}
+                disabled={editSaving}
+                onClick={closeBlockEditor}
+                className="brutal-btn brutal-btn-secondary px-2.5 py-1 text-xs"
+              >
+                <span>Cancelar</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Cerrar editor"
+                onClick={closeBlockEditor}
                 className="brutal-btn brutal-btn-secondary px-2 py-1"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
-          </div>
+          </form>
         )}
       </section>
 
@@ -792,11 +1131,12 @@ export default function SchedulePage() {
                     ((seg.end - seg.start) / SLOT_MIN) * SLOT_PX,
                     SLOT_PX
                   );
+                  const segRange = `${fromMin(seg.start)}–${fromMin(seg.end)}`;
                   return (
                     <button
                       key={`${seg.block.id}-${i}`}
                       type="button"
-                      aria-label={`${seg.block.label} ${seg.block.startTime}–${seg.block.endTime}${
+                      aria-label={`${seg.block.label} ${segRange}${
                         seg.block.isProtected ? ' (protegido)' : ''
                       }`}
                       onPointerDown={(e) =>
@@ -807,9 +1147,10 @@ export default function SchedulePage() {
                           dragMovedRef.current = false;
                           return;
                         }
+                        setFocusedSegment({ day: d, start: seg.start, end: seg.end });
                         setFocusedBlock(seg.block);
                       }}
-                      title={`${seg.block.label} ${seg.block.startTime}–${seg.block.endTime}`}
+                      title={`${seg.block.label} ${segRange}`}
                       className={`absolute left-1 right-1 overflow-hidden border-2 border-[var(--border-color)] px-1.5 py-0.5 text-left font-mono text-[10px] font-bold leading-tight ${
                         dragging ? 'pointer-events-none' : ''
                       }`}
@@ -824,7 +1165,7 @@ export default function SchedulePage() {
                       {seg.block.isProtected && '🛡 '}
                       {seg.block.label}
                       <br />
-                      {seg.block.startTime}–{seg.block.endTime}
+                      {segRange}
                     </button>
                   );
                 })}

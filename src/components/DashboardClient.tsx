@@ -2,6 +2,8 @@
 
 import {
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   ArrowRight,
   Box,
   CalendarClock,
@@ -11,12 +13,17 @@ import {
   Kanban,
   Layers,
   ListTodo,
+  Pencil,
   Plug,
   Plus,
   RefreshCw,
+  Save,
+  ShieldAlert,
   Sparkles,
   Timer,
+  Trash2,
   Unplug,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -27,6 +34,9 @@ import {
 } from '@/lib/ui/labels';
 import type {
   McpConnector,
+  Priority,
+  ProjectContextTag,
+  ProjectStatus,
   ProjectWithCounts,
   WipSummary,
 } from '@/types/scrum';
@@ -34,6 +44,58 @@ import { RollingNumber } from './RollingNumber';
 import { BlurIconSwap } from './BlurIconSwap';
 import { BrutalTooltip } from './BrutalTooltip';
 import { useToast } from './ToastProvider';
+
+interface ProjectEditForm {
+  name: string;
+  description: string;
+  contextTag: ProjectContextTag;
+  priority: Priority;
+  wipLimit: string;
+  status: ProjectStatus;
+  sprintGoal: string;
+}
+
+const CONTEXT_OPTIONS: ProjectContextTag[] = [
+  'empresa',
+  'personal',
+  'fin_de_semana',
+  'flexible',
+];
+const PRIORITY_OPTIONS: Priority[] = ['low', 'medium', 'high', 'critical'];
+const STATUS_OPTIONS: ProjectStatus[] = ['draft', 'active', 'paused', 'archived'];
+
+function toEditForm(project: ProjectWithCounts): ProjectEditForm {
+  return {
+    name: project.name,
+    description: project.description,
+    contextTag: project.contextTag,
+    priority: project.priority,
+    wipLimit: String(project.wipLimit),
+    status: project.status,
+    sprintGoal: project.sprintGoal ?? '',
+  };
+}
+
+function buildProjectPatch(
+  project: ProjectWithCounts,
+  form: ProjectEditForm
+): Record<string, unknown> | null {
+  const patch: Record<string, unknown> = {};
+  const name = form.name.trim();
+  const description = form.description.trim();
+  const sprintGoal = form.sprintGoal.trim();
+  const wipLimit = Number.parseInt(form.wipLimit, 10);
+  if (name !== project.name) patch.name = name;
+  if (description !== project.description) patch.description = description;
+  if (form.contextTag !== project.contextTag) patch.contextTag = form.contextTag;
+  if (form.priority !== project.priority) patch.priority = form.priority;
+  if (wipLimit !== project.wipLimit) patch.wipLimit = wipLimit;
+  if (form.status !== project.status) patch.status = form.status;
+  if (sprintGoal !== (project.sprintGoal ?? '')) {
+    patch.sprintGoal = sprintGoal.length > 0 ? sprintGoal : null;
+  }
+  return Object.keys(patch).length > 0 ? patch : null;
+}
 
 interface DashboardClientProps {
   initialProjects: ProjectWithCounts[];
@@ -51,6 +113,16 @@ export function DashboardClient({
   const [wipSummary, setWipSummary] = useState<WipSummary>(initialWipSummary);
   const [connectors, setConnectors] = useState<McpConnector[]>(initialConnectors);
   const [refreshing, setRefreshing] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState<ProjectEditForm | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ProjectWithCounts | null>(
+    null
+  );
+  const [deleteConfirmName, setDeleteConfirmName] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const reloadDashboard = useCallback(async (notify = false) => {
     setRefreshing(true);
@@ -102,6 +174,175 @@ export function DashboardClient({
   useEffect(() => {
     void reloadDashboard(false);
   }, [reloadDashboard]);
+
+  const mergeProject = useCallback((project: ProjectWithCounts) => {
+    setProjects((prev) =>
+      prev.map((item) => (item.id === project.id ? { ...item, ...project } : item))
+    );
+  }, []);
+
+  const openEditor = (project: ProjectWithCounts) => {
+    setEditingId(project.id);
+    setEditForm(toEditForm(project));
+    setEditError(null);
+    setDeleteTarget(null);
+  };
+
+  const closeEditor = () => {
+    setEditingId(null);
+    setEditForm(null);
+    setEditError(null);
+  };
+
+  const handleSaveProject = async (project: ProjectWithCounts) => {
+    if (!editForm) return;
+    const name = editForm.name.trim();
+    const description = editForm.description.trim();
+    const wipLimit = Number.parseInt(editForm.wipLimit, 10);
+    if (name.length < 2) {
+      setEditError('El nombre necesita al menos 2 caracteres.');
+      return;
+    }
+    if (description.length === 0) {
+      setEditError('La descripción no puede quedar vacía.');
+      return;
+    }
+    if (!Number.isInteger(wipLimit) || wipLimit < 1 || wipLimit > 25) {
+      setEditError('El límite WIP debe ser un entero entre 1 y 25.');
+      return;
+    }
+    const patch = buildProjectPatch(project, {
+      ...editForm,
+      name,
+      description,
+      wipLimit: String(wipLimit),
+    });
+    if (!patch) {
+      showToast({ type: 'info', title: 'Sin cambios que guardar' });
+      return;
+    }
+    setSavingId(project.id);
+    setEditError(null);
+    try {
+      const res = await fetch(`/api/projects/${project.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEditError(data.error ?? 'No se pudo guardar el proyecto.');
+        showToast({
+          type: 'error',
+          title: 'Cambios rechazados por la API',
+          message: data.error,
+        });
+        return;
+      }
+      if (data.project) mergeProject(data.project as ProjectWithCounts);
+      closeEditor();
+      showToast({ type: 'success', title: `Proyecto "${name}" actualizado` });
+      void reloadDashboard(false);
+    } catch {
+      setEditError('Error de red al guardar el proyecto.');
+      showToast({ type: 'error', title: 'Error de red al guardar' });
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleStatusChange = async (
+    project: ProjectWithCounts,
+    status: ProjectStatus
+  ) => {
+    setSavingId(project.id);
+    try {
+      const res = await fetch(`/api/projects/${project.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast({
+          type: 'error',
+          title: 'No se pudo cambiar el estado',
+          message: data.error,
+        });
+        return;
+      }
+      if (data.project) mergeProject(data.project as ProjectWithCounts);
+      showToast({
+        type: 'success',
+        title:
+          status === 'archived'
+            ? `Proyecto "${project.name}" archivado`
+            : `Proyecto "${project.name}" restaurado`,
+      });
+      void reloadDashboard(false);
+    } catch {
+      showToast({ type: 'error', title: 'Error de red al cambiar el estado' });
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const openDeletePanel = (project: ProjectWithCounts) => {
+    setDeleteTarget(project);
+    setDeleteConfirmName('');
+    setDeleteError(null);
+    setEditingId(null);
+    setEditForm(null);
+  };
+
+  const closeDeletePanel = () => {
+    setDeleteTarget(null);
+    setDeleteConfirmName('');
+    setDeleteError(null);
+  };
+
+  const handleDeleteConfirm = async (project: ProjectWithCounts) => {
+    if (deleteConfirmName !== project.name) {
+      setDeleteError(
+        'El nombre tecleado no coincide exactamente con el del proyecto.'
+      );
+      return;
+    }
+    setDeletingId(project.id);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/projects/${project.id}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          confirmed: true,
+          confirmName: deleteConfirmName,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setDeleteError(data.error ?? 'No se pudo eliminar el proyecto.');
+        showToast({
+          type: 'error',
+          title: 'Eliminación rechazada por la API',
+          message: data.error,
+        });
+        return;
+      }
+      setProjects((prev) => prev.filter((item) => item.id !== project.id));
+      closeDeletePanel();
+      showToast({
+        type: 'success',
+        title: `Proyecto "${project.name}" eliminado`,
+      });
+      void reloadDashboard(false);
+    } catch {
+      setDeleteError('Error de red al eliminar el proyecto.');
+      showToast({ type: 'error', title: 'Error de red al eliminar' });
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   const totalTasks = projects.reduce((sum, p) => sum + p.taskCount, 0);
   const totalSp = projects.reduce((sum, p) => sum + p.totalStoryPoints, 0);
@@ -493,6 +734,345 @@ export function DashboardClient({
                       <span>Abrir Kanban</span>
                     </Link>
                   </div>
+
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      aria-expanded={editingId === project.id}
+                      aria-controls={`project-edit-${project.id}`}
+                      disabled={savingId === project.id}
+                      onClick={() =>
+                        editingId === project.id
+                          ? closeEditor()
+                          : openEditor(project)
+                      }
+                      className="brutal-btn brutal-btn-secondary brutal-tap-target px-2.5 py-1 text-xs"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>
+                        {editingId === project.id ? 'Cerrar editor' : 'Editar'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingId === project.id}
+                      onClick={() =>
+                        void handleStatusChange(
+                          project,
+                          project.status === 'archived' ? 'active' : 'archived'
+                        )
+                      }
+                      className="brutal-btn brutal-btn-secondary brutal-tap-target px-2.5 py-1 text-xs"
+                    >
+                      {project.status === 'archived' ? (
+                        <ArchiveRestore className="h-3.5 w-3.5" />
+                      ) : (
+                        <Archive className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {savingId === project.id
+                          ? 'Guardando...'
+                          : project.status === 'archived'
+                            ? 'Restaurar'
+                            : 'Archivar'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-expanded={deleteTarget?.id === project.id}
+                      aria-controls={`project-delete-${project.id}`}
+                      onClick={() =>
+                        deleteTarget?.id === project.id
+                          ? closeDeletePanel()
+                          : openDeletePanel(project)
+                      }
+                      className="brutal-btn brutal-btn-danger brutal-tap-target px-2.5 py-1 text-xs"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Eliminar</span>
+                    </button>
+                  </div>
+
+                  {editingId === project.id && editForm && (
+                    <form
+                      id={`project-edit-${project.id}`}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void handleSaveProject(project);
+                      }}
+                      aria-label={`Editar proyecto ${project.name}`}
+                      className="mt-3 space-y-3 border-2 border-[var(--border-color)] bg-[var(--bg-surface-muted)] p-3"
+                    >
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <div className="sm:col-span-2">
+                          <label
+                            htmlFor={`edit-name-${project.id}`}
+                            className="mb-1 block font-mono text-[10px] font-bold uppercase brutal-text-muted"
+                          >
+                            Nombre
+                          </label>
+                          <input
+                            id={`edit-name-${project.id}`}
+                            type="text"
+                            value={editForm.name}
+                            onChange={(event) =>
+                              setEditForm({ ...editForm, name: event.target.value })
+                            }
+                            className="brutal-input py-1.5 text-sm"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label
+                            htmlFor={`edit-description-${project.id}`}
+                            className="mb-1 block font-mono text-[10px] font-bold uppercase brutal-text-muted"
+                          >
+                            Descripción
+                          </label>
+                          <textarea
+                            id={`edit-description-${project.id}`}
+                            rows={3}
+                            value={editForm.description}
+                            onChange={(event) =>
+                              setEditForm({
+                                ...editForm,
+                                description: event.target.value,
+                              })
+                            }
+                            className="brutal-input py-1.5 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor={`edit-context-${project.id}`}
+                            className="mb-1 block font-mono text-[10px] font-bold uppercase brutal-text-muted"
+                          >
+                            Contexto
+                          </label>
+                          <select
+                            id={`edit-context-${project.id}`}
+                            value={editForm.contextTag}
+                            onChange={(event) =>
+                              setEditForm({
+                                ...editForm,
+                                contextTag: event.target.value as ProjectContextTag,
+                              })
+                            }
+                            className="brutal-input py-1.5 font-mono text-sm"
+                          >
+                            {CONTEXT_OPTIONS.map((value) => (
+                              <option key={value} value={value}>
+                                {CONTEXT_TAG_META[value].label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label
+                            htmlFor={`edit-priority-${project.id}`}
+                            className="mb-1 block font-mono text-[10px] font-bold uppercase brutal-text-muted"
+                          >
+                            Prioridad
+                          </label>
+                          <select
+                            id={`edit-priority-${project.id}`}
+                            value={editForm.priority}
+                            onChange={(event) =>
+                              setEditForm({
+                                ...editForm,
+                                priority: event.target.value as Priority,
+                              })
+                            }
+                            className="brutal-input py-1.5 font-mono text-sm"
+                          >
+                            {PRIORITY_OPTIONS.map((value) => (
+                              <option key={value} value={value}>
+                                {PRIORITY_META[value].label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label
+                            htmlFor={`edit-wip-${project.id}`}
+                            className="mb-1 block font-mono text-[10px] font-bold uppercase brutal-text-muted"
+                          >
+                            Límite WIP
+                          </label>
+                          <input
+                            id={`edit-wip-${project.id}`}
+                            type="number"
+                            min={1}
+                            max={25}
+                            value={editForm.wipLimit}
+                            onChange={(event) =>
+                              setEditForm({
+                                ...editForm,
+                                wipLimit: event.target.value,
+                              })
+                            }
+                            className="brutal-input py-1.5 font-mono text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor={`edit-status-${project.id}`}
+                            className="mb-1 block font-mono text-[10px] font-bold uppercase brutal-text-muted"
+                          >
+                            Estado
+                          </label>
+                          <select
+                            id={`edit-status-${project.id}`}
+                            value={editForm.status}
+                            onChange={(event) =>
+                              setEditForm({
+                                ...editForm,
+                                status: event.target.value as ProjectStatus,
+                              })
+                            }
+                            className="brutal-input py-1.5 font-mono text-sm"
+                          >
+                            {STATUS_OPTIONS.map((value) => (
+                              <option key={value} value={value}>
+                                {PROJECT_STATUS_META[value].label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label
+                            htmlFor={`edit-goal-${project.id}`}
+                            className="mb-1 block font-mono text-[10px] font-bold uppercase brutal-text-muted"
+                          >
+                            Sprint Goal
+                          </label>
+                          <input
+                            id={`edit-goal-${project.id}`}
+                            type="text"
+                            value={editForm.sprintGoal}
+                            onChange={(event) =>
+                              setEditForm({
+                                ...editForm,
+                                sprintGoal: event.target.value,
+                              })
+                            }
+                            className="brutal-input py-1.5 text-sm"
+                          />
+                        </div>
+                      </div>
+
+                      {editError && (
+                        <p
+                          role="alert"
+                          className="border-2 border-[var(--border-color)] bg-[var(--accent-coral)] p-2 text-xs font-bold text-[#0D0D0D]"
+                        >
+                          {editError}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="submit"
+                          disabled={savingId === project.id}
+                          className="brutal-btn brutal-btn-lime px-2.5 py-1 text-xs"
+                        >
+                          <Save className="h-3.5 w-3.5" />
+                          <span>
+                            {savingId === project.id
+                              ? 'Guardando...'
+                              : 'Guardar cambios'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={closeEditor}
+                          className="brutal-btn brutal-btn-secondary px-2.5 py-1 text-xs"
+                        >
+                          <span>Cancelar</span>
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {deleteTarget?.id === project.id && (
+                    <div
+                      id={`project-delete-${project.id}`}
+                      role="group"
+                      aria-label={`Eliminar proyecto ${project.name}`}
+                      className="mt-3 space-y-3 border-2 border-[var(--border-color)] bg-[var(--accent-coral)] p-3 text-[#0D0D0D]"
+                    >
+                      <p className="flex items-start gap-2 text-xs font-bold">
+                        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                        <span>
+                          Eliminar &quot;{project.name}&quot; borra
+                          permanentemente el proyecto y todos sus datos
+                          relacionados: documentos, épicas, historias, tareas,
+                          columnas Kanban y sesiones Grill-Me. No se puede
+                          deshacer.
+                        </span>
+                      </p>
+                      <div>
+                        <label
+                          htmlFor={`delete-name-${project.id}`}
+                          className="mb-1 block font-mono text-[10px] font-bold uppercase"
+                        >
+                          Escribe el nombre exacto del proyecto para confirmar
+                        </label>
+                        <input
+                          id={`delete-name-${project.id}`}
+                          type="text"
+                          value={deleteConfirmName}
+                          onChange={(event) => {
+                            setDeleteConfirmName(event.target.value);
+                            setDeleteError(null);
+                          }}
+                          aria-describedby={`delete-hint-${project.id}`}
+                          placeholder={project.name}
+                          className="brutal-input w-full py-1.5 font-mono text-sm"
+                        />
+                        <p
+                          id={`delete-hint-${project.id}`}
+                          className="mt-1 font-mono text-[10px] font-bold"
+                        >
+                          Debe coincidir carácter a carácter con &quot;
+                          {project.name}&quot;.
+                        </p>
+                      </div>
+                      {deleteError && (
+                        <p
+                          role="alert"
+                          className="border-2 border-[#0D0D0D] bg-[#FFFFFF] p-2 text-xs font-bold"
+                        >
+                          {deleteError}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={
+                            deleteConfirmName !== project.name ||
+                            deletingId === project.id
+                          }
+                          onClick={() => handleDeleteConfirm(project)}
+                          className="brutal-btn brutal-btn-danger px-2.5 py-1 text-xs disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>
+                            {deletingId === project.id
+                              ? 'Eliminando...'
+                              : 'Confirmar eliminación'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={closeDeletePanel}
+                          className="brutal-btn bg-[#FFFFFF] px-2.5 py-1 text-xs text-[#0D0D0D]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          <span>Cancelar</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </article>
               );
             })}

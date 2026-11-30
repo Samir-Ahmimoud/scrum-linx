@@ -217,3 +217,12 @@ Registro cronológico y verificable del equipo agéntico. Toda entrada debe usar
 - `[HECHO]` Actualizado el tablero del sprint y contrastada la DoD con los resultados registrados, separando implementaciones, evidencia y pendientes. El sprint permanece abierto para revisión del cliente.
 - `[VALIDADO]` Se comprobó la presencia de las cuatro skills, la sintaxis y el permiso ejecutable del script de Podman, la existencia del servidor standalone y la ausencia del directorio `.next/standalone/data`. Los resultados de 58 tests, build y smoke se basan en el informe final de QA del 29/11; no se ejecutaron de nuevo en esta auditoría.
 - `[NO FUNCIONA]` La auditoría independiente del Scrum Master se interrumpió por desconexión antes de leer la evidencia. No se ha demostrado interacción móvil, ejecución real de Podman ni origen de la imagen; el smoke final se ejecutó en un puerto y una DB distintos de los fijados literalmente en la DoD.
+
+
+## Sprint 4 — Log Cronológico
+
+### [2026-11-30 06:17 CET] @product-owner — Kickoff del Sprint 4 y reserva de `US-23`
+- `[HECHO]` Creado `agile/SPRINT_04.md` con Sprint Goal, `18 SP` + `US-00c` (P0, SP `TBD`), tablero `T4.0`–`T4.12` por etapas (`product-owner`, `dev-core`, `dev-ui`, `qa-verifier`, `scrum-master`), DoD verificable, alcance excluido y reglas de ejecución.
+- `[HECHO]` Actualizado `agile/PRODUCT_BACKLOG.md`: `US-00c` describe el P0 (edición de bloques de calendario y editar/archivar/restaurar/eliminar proyecto con confirmación explícita de pérdida de datos, herramientas y DB de pruebas aisladas), `US-12`–`US-15` pasan a `IN_SPRINT` sin renumerar, y se añade `US-23` en un sprint posterior dedicado sin fecha ni SP estimados. Registrado el kickoff en `agile/AGENT_CHAT.md`.
+- `[VALIDADO]` Fecha del kickoff tomada del reloj del entorno: `2026-11-30 06:17 CET` (`05:17 UTC`). Lectura previa de `agile/PRODUCT_BACKLOG.md`, `agile/SPRINT_03.md` y del final de `agile/AGENT_CHAT.md` y `agile/DEV_LOG.md` para no duplicar ni contradecir lo registrado.
+- `[NO FUNCIONA]` No se ejecutaron pruebas, `typecheck`, `lint`, `build` ni smoke en este kickoff, y no se modificó código: el Sprint 4 no tiene evidencia de implementación. El Sprint 3 permanece `IN_PROGRESS` con limitaciones abiertas (interacción móvil, Podman real, origen de la imagen y auditoría independiente interrumpida). No se ejecutaron comandos de borrado ni instalaciones.

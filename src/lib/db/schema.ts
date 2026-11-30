@@ -168,6 +168,7 @@ export function ensureSchema(db: DatabaseSync): void {
       blockers TEXT NOT NULL,
       energy_level INTEGER NOT NULL,
       timebox_seconds INTEGER NOT NULL,
+      timebox_measured INTEGER,
       sm_summary TEXT NOT NULL,
       proposed_actions_json TEXT NOT NULL,
       source TEXT NOT NULL DEFAULT 'fallback',
@@ -200,6 +201,64 @@ export function ensureSchema(db: DatabaseSync): void {
       intent TEXT,
       metadata_json TEXT,
       created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sprints (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      goal TEXT NOT NULL,
+      status TEXT NOT NULL,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      capacity_snapshot_json TEXT,
+      commitment_json TEXT,
+      burndown_baseline_json TEXT,
+      activated_at TEXT,
+      closed_at TEXT,
+      rollover_sprint_id TEXT,
+      report_json TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sprint_tasks (
+      sprint_id TEXT NOT NULL,
+      task_id TEXT NOT NULL,
+      project_id TEXT NOT NULL,
+      project_name TEXT NOT NULL,
+      context_tag TEXT NOT NULL,
+      title TEXT NOT NULL,
+      status_at_activation TEXT NOT NULL,
+      story_points INTEGER NOT NULL,
+      estimated_hours REAL NOT NULL,
+      status_at_close TEXT,
+      added_at TEXT NOT NULL,
+      PRIMARY KEY (sprint_id, task_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS sprint_task_events (
+      id TEXT PRIMARY KEY,
+      sprint_id TEXT NOT NULL,
+      task_id TEXT NOT NULL,
+      from_status TEXT,
+      to_status TEXT NOT NULL,
+      story_points INTEGER NOT NULL,
+      occurred_at TEXT NOT NULL,
+      UNIQUE (sprint_id, task_id, from_status, to_status, occurred_at)
+    );
+
+    CREATE TABLE IF NOT EXISTS sprint_improvement_applications (
+      id TEXT PRIMARY KEY,
+      sprint_id TEXT NOT NULL,
+      proposal_id TEXT NOT NULL,
+      project_id TEXT NOT NULL,
+      project_name TEXT NOT NULL,
+      task_id TEXT NOT NULL,
+      task_code TEXT NOT NULL,
+      task_title TEXT NOT NULL,
+      proposal_title TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE (sprint_id, proposal_id)
     );
   `);
 
@@ -238,6 +297,18 @@ export function ensureSchema(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_chat_created
       ON chat_messages(created_at);
+
+    CREATE INDEX IF NOT EXISTS idx_sprints_status
+      ON sprints(status, created_at);
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_sprints_single_active
+      ON sprints(status) WHERE status = 'active';
+
+    CREATE INDEX IF NOT EXISTS idx_sprint_tasks_task
+      ON sprint_tasks(task_id, sprint_id);
+
+    CREATE INDEX IF NOT EXISTS idx_sprint_task_events_sprint
+      ON sprint_task_events(sprint_id, occurred_at);
   `);
 
   seedInitialData(db);
@@ -258,6 +329,15 @@ function runColumnMigrations(db: DatabaseSync): void {
   }
   if (!hasColumn(db, 'tasks', 'estimated_hours')) {
     db.exec('ALTER TABLE tasks ADD COLUMN estimated_hours REAL;');
+  }
+  if (!hasColumn(db, 'sprints', 'report_json')) {
+    db.exec('ALTER TABLE sprints ADD COLUMN report_json TEXT;');
+  }
+  if (!hasColumn(db, 'sprints', 'burndown_baseline_json')) {
+    db.exec('ALTER TABLE sprints ADD COLUMN burndown_baseline_json TEXT;');
+  }
+  if (!hasColumn(db, 'daily_checkins', 'timebox_measured')) {
+    db.exec('ALTER TABLE daily_checkins ADD COLUMN timebox_measured INTEGER;');
   }
 
   db.exec(

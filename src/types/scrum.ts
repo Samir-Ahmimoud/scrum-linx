@@ -372,6 +372,7 @@ export interface DailyCheckin {
   blockers: string;
   energyLevel: number;
   timeboxSeconds: number;
+  timeboxMeasured: boolean | null;
   smSummary: string;
   proposedActions: DailyProposedAction[];
   source: 'ai' | 'fallback';
@@ -429,4 +430,226 @@ export interface ProjectTrashResponse {
   epics: Epic[];
   userStories: UserStory[];
   tasks: Task[];
+}
+
+export type SprintStatus = 'draft' | 'active' | 'closed';
+
+export interface SprintCapacitySnapshot {
+  label: 'weekly';
+  note: string;
+  capturedAt: string;
+  weeklyProtectedHours: number;
+  weeklyWorkHoursByContext: Record<ProjectContextTag, number>;
+  totalWeeklyAvailableHours: number;
+  pendingTaskHoursByContext: Record<ProjectContextTag, number>;
+  totalPendingTaskHours: number;
+}
+
+export interface SprintCommitmentWeeklyReference {
+  weeklyWorkHoursByContext: Record<ProjectContextTag, number>;
+  totalWeeklyAvailableHours: number;
+  periodCapacityHoursByContext: Record<ProjectContextTag, number>;
+  totalPeriodCapacityHours: number;
+  sprintDays: number;
+  exceedsWeeklyReference: boolean;
+  exceedsWeeklyReferenceByContext: Record<ProjectContextTag, boolean>;
+  note: string;
+}
+
+export interface SprintCommitment {
+  totalStoryPoints: number;
+  totalEstimatedHours: number;
+  hoursByContext: Record<ProjectContextTag, number>;
+  storyPointsByContext: Record<ProjectContextTag, number>;
+  overCapacity: boolean | null;
+  overCapacityByContext: Record<ProjectContextTag, boolean | null>;
+  weeklyReference: SprintCommitmentWeeklyReference;
+}
+
+export interface SprintTaskSnapshot {
+  taskId: string;
+  projectId: string;
+  projectName: string;
+  contextTag: ProjectContextTag;
+  title: string;
+  statusAtActivation: TaskStatus;
+  statusAtClose: TaskStatus | null;
+  storyPoints: number;
+  estimatedHours: number;
+  addedAt: string;
+}
+
+export interface Sprint {
+  id: string;
+  name: string;
+  goal: string;
+  status: SprintStatus;
+  startDate: string;
+  endDate: string;
+  capacitySnapshot: SprintCapacitySnapshot | null;
+  commitment: SprintCommitment | null;
+  activatedAt: string | null;
+  closedAt: string | null;
+  rolloverSprintId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  tasks: SprintTaskSnapshot[];
+  report: SprintReport | null;
+}
+
+export type SprintMetricState = 'known' | 'unknown' | 'approximation';
+
+export interface SprintReportMetric {
+  state: SprintMetricState;
+  value: number | null;
+  note: string;
+  numerator?: number | null;
+  denominator?: number | null;
+}
+
+export interface SprintBurndownPoint {
+  dateIso: string;
+  state: SprintMetricState;
+  pendingStoryPoints: number | null;
+  completedStoryPoints: number | null;
+  events: number;
+}
+
+export interface SprintDailyCheckinSnapshot {
+  checkinId: string;
+  projectId: string | null;
+  dateIso: string;
+  didYesterday: string;
+  doingToday: string;
+  blockers: string;
+  energyLevel: number;
+  timeboxSeconds: number;
+  timeboxMeasured: boolean | null;
+  smSummary: string;
+  proposedActions: DailyProposedAction[];
+  source: 'ai' | 'fallback';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SprintDailySnapshot {
+  intervalStart: string | null;
+  intervalEnd: string | null;
+  associationNote: string;
+  checkins: SprintDailyCheckinSnapshot[];
+}
+
+export interface SprintDeclaredEntry {
+  checkinId: string;
+  dateIso: string;
+  source: 'ai' | 'fallback';
+  text: string;
+}
+
+export interface SprintActionEntry {
+  checkinId: string;
+  dateIso: string;
+  actionId: string;
+  type: DailyActionType;
+  title: string;
+  status: DailyActionStatus;
+  source: 'ai' | 'fallback';
+}
+
+export interface SprintDailyEvolutionPoint {
+  dateIso: string;
+  checkinId: string;
+  source: 'ai' | 'fallback';
+  energyLevel: number;
+  timeboxSeconds: number;
+  timeboxMeasured: boolean | null;
+  blockersReported: boolean;
+  actionsApplied: number;
+  actionsDiscarded: number;
+}
+
+export interface SprintRetroSignal {
+  kind: 'reported_blocker' | 'unfinished_task';
+  label: string;
+  source: string;
+  note: string;
+}
+
+export interface SprintRetroProposal {
+  id: string;
+  title: string;
+  instruction: string;
+  editable: boolean;
+  executable: false;
+  status: 'proposed' | 'pending';
+}
+
+export interface SprintRetro {
+  signals: SprintRetroSignal[];
+  proposals: SprintRetroProposal[];
+  oneClickImprovement?: 'pending';
+  note: string;
+}
+
+export interface SprintImprovementApplication {
+  id: string;
+  sprintId: string;
+  proposalId: string;
+  proposalTitle: string;
+  projectId: string;
+  projectName: string;
+  taskId: string;
+  taskCode: string;
+  taskTitle: string;
+  createdAt: string;
+}
+
+export interface SprintImprovementResult {
+  application: SprintImprovementApplication;
+  created: boolean;
+}
+
+export interface SprintVelocityMetric {
+  state: SprintMetricState;
+  committedStoryPoints: number;
+  completedStoryPoints: number;
+  unknownTasks: number;
+  note: string;
+}
+
+export interface SprintVelocityPoint {
+  sprintId: string;
+  sprintName: string;
+  closedAt: string | null;
+  committedStoryPoints: number;
+  completedStoryPoints: number;
+  unknownTasks: number;
+  state: SprintMetricState;
+}
+
+export interface SprintReportMetrics {
+  velocity: SprintVelocityMetric;
+  velocitySeries: SprintVelocityPoint[];
+  weeklyCapacity: SprintReportMetric;
+  burndown: SprintReportMetric;
+  burndownSeries: SprintBurndownPoint[];
+  timebox: SprintReportMetric;
+  lifeBalance: SprintReportMetric;
+}
+
+export interface SprintReport {
+  sprintId: string;
+  generatedAt: string;
+  status: SprintStatus;
+  dailySnapshot: SprintDailySnapshot;
+  achievements: SprintDeclaredEntry[];
+  blockers: SprintDeclaredEntry[];
+  actions: {
+    applied: SprintActionEntry[];
+    discarded: SprintActionEntry[];
+  };
+  dailyEvolution: SprintDailyEvolutionPoint[];
+  retro: SprintRetro;
+  metrics: SprintReportMetrics;
+  pending: string[];
 }

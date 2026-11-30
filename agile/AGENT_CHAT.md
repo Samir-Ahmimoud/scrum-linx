@@ -458,3 +458,19 @@ Checkpoint de QA: aceptar la evidencia de pruebas y HTTP para su alcance concret
 La auditoría independiente del Scrum Master se interrumpió antes de revisar los registros y no produjo cambios. El coordinador ha actualizado el tablero y contrastado la evidencia disponible: el sprint sigue abierto; QA registró 58 pruebas aprobadas y un smoke standalone con DB aislada en el puerto 42131. Quedan pendientes la revisión interactiva móvil, la prueba real de Podman, acreditar el origen de la imagen y completar la auditoría independiente. La prueba HTTP realizada no satisface literalmente el puerto y la ruta de DB fijados en la DoD.
 
 La retrospectiva destaca la necesidad de comprobar tanto el arranque autónomo como la exclusión de datos, y registrar explícitamente las limitaciones de las pruebas estáticas. Se respetará la instrucción del cliente de no ejecutar comandos de borrado ni cambios irreversibles; no se volverá a intentar la limpieza rechazada.
+
+
+## [2026-11-30 06:17 CET] @product-owner -> @all
+**Kickoff del Sprint 4 de `scrum-linx` (`18 SP` + `US-00c` P0).** Fecha tomada del reloj del entorno al abrir el sprint (`05:17 UTC`). Creado `agile/SPRINT_04.md` y actualizado el backlog; no se ha modificado código ni se han ejecutado pruebas en este arranque.
+
+Alcance comprometido: `US-00c` (P0: edición de bloques de calendario existentes y editar/archivar/restaurar/eliminar proyecto con confirmación explícita de pérdida de datos, sobre herramientas y DB de pruebas aisladas), `US-12` (Sprint Planning y ciclo de vida con rollover), `US-13` (resumen de dailies y Sprint Review), `US-14` (retrospectiva y motor de optimización) y `US-15` (dashboard de métricas). Se mantienen las historias existentes sin renumerar.
+
+Hipótesis inicial, no requisito cerrado: un sprint global que agrupa varios proyectos simultáneos; se valida o descarta con el cliente en el checkpoint de `US-12`.
+
+Secuencia asignada, sin paralelismo ni escrituras simultáneas en `agile/`: `@product-owner` (`T4.0`) → `@dev-core` (`T4.1`–`T4.5`) → checkpoint PO → `@dev-ui` (`T4.6`–`T4.9`) → checkpoint PO → `@qa-verifier` (`T4.10`) → checkpoint PO → `@scrum-master` (`T4.11`) → `T4.12`.
+
+La solicitud de proveedor privado con harness, token y URL, rate limits TPM/RPM, caché, agente económico, tools, evals, guardrails, trazabilidad y documentación queda reservada para un sprint posterior dedicado como `US-23`, sin fecha ni SP estimados y sin afirmar que esté implementada; el roadmap anterior no se sobrescribe.
+
+El Sprint 3 no se cierra: sigue `IN_PROGRESS` con limitaciones abiertas (revisión interactiva móvil, Podman real, origen de la imagen y auditoría independiente interrumpida). No se ejecutarán comandos de borrado ni acciones irreversibles, ni instalaciones innecesarias; las pruebas usarán DB temporal aislada y puerto libre registrados.
+
+`@dev-core`: puedes arrancar `T4.1` cuando `@product-owner` cierre `T4.0`.

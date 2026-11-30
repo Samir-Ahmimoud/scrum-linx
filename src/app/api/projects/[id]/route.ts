@@ -87,12 +87,54 @@ export async function PATCH(
   }
 }
 
+const DeleteProjectSchema = z.object({
+  confirmed: z.literal(true),
+  confirmName: z.string(),
+});
+
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   context: RouteContext
 ): Promise<NextResponse> {
   try {
     const { id } = await context.params;
+    const project = getProjectById(id);
+    if (!project) {
+      return NextResponse.json(
+        { error: 'Proyecto no encontrado.', code: 'NOT_FOUND' },
+        { status: 404 }
+      );
+    }
+
+    let body: unknown = null;
+    try {
+      body = await request.json();
+    } catch {
+      body = null;
+    }
+
+    const parsed = DeleteProjectSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error:
+            'Confirmación requerida: envía { "confirmed": true, "confirmName": "<nombre exacto del proyecto>" } para eliminar el proyecto.',
+          code: 'CONFIRMATION_REQUIRED',
+        },
+        { status: 400 }
+      );
+    }
+
+    if (parsed.data.confirmName !== project.name) {
+      return NextResponse.json(
+        {
+          error: `El nombre de confirmación no coincide con el proyecto actual ("${project.name}").`,
+          code: 'CONFIRMATION_MISMATCH',
+        },
+        { status: 409 }
+      );
+    }
+
     const deleted = deleteProject(id);
     if (!deleted) {
       return NextResponse.json(

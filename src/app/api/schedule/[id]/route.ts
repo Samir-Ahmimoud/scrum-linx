@@ -22,14 +22,18 @@ const ScheduleBlockTypeSchema = z.enum([
   'flexible',
 ]);
 
-const TimeStringSchema = z
+const StartTimeSchema = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Formato HH:MM inválido.');
 
+const EndTimeSchema = z
+  .string()
+  .regex(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/, 'Formato HH:MM inválido.');
+
 const PatchScheduleSchema = z.object({
   dayOfWeek: z.number().int().min(0).max(6).optional(),
-  startTime: TimeStringSchema.optional(),
-  endTime: TimeStringSchema.optional(),
+  startTime: StartTimeSchema.optional(),
+  endTime: EndTimeSchema.optional(),
   blockType: ScheduleBlockTypeSchema.optional(),
   label: z.string().trim().min(1).max(120).optional(),
   isProtected: z.boolean().optional(),

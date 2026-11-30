@@ -9,6 +9,7 @@ import {
 } from '@/lib/db';
 import {
   ProtectedBlockOverlapError,
+  ScheduleIntervalError,
   WipLimitExceededError,
   addProjectDocument,
   batchCreateScheduleBlocks,
@@ -47,6 +48,7 @@ import {
   softDeleteTask,
   softDeleteUserStory,
   updateProject,
+  updateScheduleBlock,
   updateSettings,
   updateTaskWithReorder,
 } from '@/lib/db/repositories';
@@ -1112,14 +1114,20 @@ describe('SQLite layer (node:sqlite) & repositories', () => {
     });
 
     expect(result.affectedCount).toBe(1);
-    const sleepDay0 = result.blocks.filter(
-      (b) => b.dayOfWeek === 0 && b.blockType === 'sleep'
+    const sleepDay6 = result.blocks.filter(
+      (b) => b.dayOfWeek === 6 && b.blockType === 'sleep'
     );
-    expect(sleepDay0).toHaveLength(1);
-    expect(sleepDay0[0].startTime).toBe('23:00');
-    expect(sleepDay0[0].endTime).toBe('24:00');
-    expect(sleepDay0[0].isProtected).toBe(true);
-    expect(sleepDay0[0].label).toBe('Sueño protegido');
+    expect(sleepDay6).toHaveLength(1);
+    expect(sleepDay6[0].id).toBe('sched-sleep-d6');
+    expect(sleepDay6[0].startTime).toBe('23:00');
+    expect(sleepDay6[0].endTime).toBe('24:00');
+    expect(sleepDay6[0].isProtected).toBe(true);
+    expect(sleepDay6[0].label).toBe('Sueño protegido');
+
+    const sleepDay0 = result.blocks
+      .filter((b) => b.dayOfWeek === 0 && b.blockType === 'sleep')
+      .map((b) => `${b.startTime}-${b.endTime}`);
+    expect(sleepDay0).toEqual(['23:00-07:00']);
 
     const sleepDay1 = result.blocks
       .filter((b) => b.dayOfWeek === 1 && b.blockType === 'sleep')
@@ -1139,7 +1147,161 @@ describe('SQLite layer (node:sqlite) & repositories', () => {
       .filter((b) => b.dayOfWeek === 0 && b.blockType === 'sleep')
       .map((b) => `${b.startTime}-${b.endTime}`)
       .sort();
-    expect(sleepPieces).toEqual(['00:00-02:00', '03:00-07:00', '23:00-24:00']);
+    expect(sleepPieces).toEqual(['00:00-02:00', '03:00-07:00', '23:00-07:00']);
+
+    const sleepDay6 = result.blocks
+      .filter((b) => b.dayOfWeek === 6 && b.blockType === 'sleep')
+      .map((b) => `${b.startTime}-${b.endTime}`);
+    expect(sleepDay6).toEqual(['23:00-24:00']);
+  });
+
+  it('rejects painting Tuesday 00:00–02:00 over the Monday protected tail', () => {
+    const before = listScheduleBlocks();
+
+    expect(() =>
+      batchCreateScheduleBlocks({
+        days: [1],
+        startTime: '00:00',
+        endTime: '02:00',
+        blockType: 'flexible',
+        label: 'Madrugada invasiva',
+      })
+    ).toThrow(ProtectedBlockOverlapError);
+
+    const after = listScheduleBlocks();
+    expect(after).toHaveLength(before.length);
+    expect(after.filter((b) => b.label === 'Madrugada invasiva')).toHaveLength(0);
+    expect(after.find((b) => b.id === 'sched-sleep-d0')?.endTime).toBe('07:00');
+  });
+
+  it('rejects painting Monday 00:00–02:00 over the Sunday protected tail', () => {
+    const before = listScheduleBlocks();
+
+    expect(() =>
+      batchCreateScheduleBlocks({
+        days: [0],
+        startTime: '00:00',
+        endTime: '02:00',
+        blockType: 'flexible',
+        label: 'Madrugada dominical',
+      })
+    ).toThrow(ProtectedBlockOverlapError);
+
+    const after = listScheduleBlocks();
+    expect(after).toHaveLength(before.length);
+    expect(after.filter((b) => b.label === 'Madrugada dominical')).toHaveLength(0);
+    expect(after.find((b) => b.id === 'sched-sleep-d6')?.endTime).toBe('07:00');
+  });
+
+  it('cuts the Tuesday tail of the Monday block and keeps Tuesday night intact', () => {
+    const result = cutScheduleRange({
+      days: [1],
+      startTime: '00:00',
+      endTime: '07:00',
+    });
+
+    expect(result.affectedCount).toBe(1);
+    const monday = result.blocks.filter((b) => b.id === 'sched-sleep-d0');
+    expect(monday).toHaveLength(1);
+    expect(monday[0].dayOfWeek).toBe(0);
+    expect(monday[0].startTime).toBe('23:00');
+    expect(monday[0].endTime).toBe('24:00');
+    expect(monday[0].isProtected).toBe(true);
+    expect(monday[0].label).toBe('Sueño protegido');
+    expect(
+      result.blocks
+        .filter((b) => b.dayOfWeek === 1 && b.blockType === 'sleep')
+        .map((b) => `${b.startTime}-${b.endTime}`)
+    ).toEqual(['23:00-07:00']);
+  });
+
+  it('cuts only the clicked continuation segment of an overnight block', () => {
+    const result = cutScheduleRange({
+      days: [1],
+      startTime: '00:00',
+      endTime: '07:00',
+      blockTypes: ['sleep'],
+    });
+
+    expect(result.affectedCount).toBe(1);
+    const monday = result.blocks.filter((b) => b.id === 'sched-sleep-d0');
+    expect(monday).toHaveLength(1);
+    expect(monday[0].dayOfWeek).toBe(0);
+    expect(monday[0].startTime).toBe('23:00');
+    expect(monday[0].endTime).toBe('24:00');
+    expect(
+      result.blocks
+        .filter((b) => b.dayOfWeek === 1 && b.blockType === 'sleep')
+        .map((b) => `${b.startTime}-${b.endTime}`)
+    ).toEqual(['23:00-07:00']);
+  });
+
+  it('cuts only the clicked head segment of an overnight block', () => {
+    const result = cutScheduleRange({
+      days: [0],
+      startTime: '23:00',
+      endTime: '24:00',
+      blockTypes: ['sleep'],
+    });
+
+    expect(result.affectedCount).toBe(1);
+    const monday = result.blocks.filter((b) => b.id === 'sched-sleep-d0');
+    expect(monday).toHaveLength(1);
+    expect(monday[0].dayOfWeek).toBe(1);
+    expect(monday[0].startTime).toBe('00:00');
+    expect(monday[0].endTime).toBe('07:00');
+    expect(
+      result.blocks
+        .filter((b) => b.dayOfWeek === 1 && b.blockType === 'sleep')
+        .map((b) => `${b.startTime}-${b.endTime}`)
+        .sort()
+    ).toEqual(['00:00-07:00', '23:00-07:00']);
+  });
+
+  it('rejects an update that invades the protected tail of the previous day', () => {
+    const created = createScheduleBlock({
+      dayOfWeek: 1,
+      startTime: '10:00',
+      endTime: '11:00',
+      blockType: 'flexible',
+      label: 'Franja diurna',
+    });
+    const snapshot = listScheduleBlocks()
+      .map((b) => `${b.id}:${b.startTime}-${b.endTime}:${b.updatedAt}`)
+      .sort();
+
+    expect(() =>
+      updateScheduleBlock(created.id, { startTime: '00:00', endTime: '02:00' })
+    ).toThrow(ProtectedBlockOverlapError);
+
+    expect(
+      listScheduleBlocks()
+        .map((b) => `${b.id}:${b.startTime}-${b.endTime}:${b.updatedAt}`)
+        .sort()
+    ).toEqual(snapshot);
+  });
+
+  it('reports ambiguous stored intervals instead of deleting protected time', () => {
+    getDb()
+      .prepare(
+        "UPDATE life_schedule_blocks SET end_time = start_time WHERE id = 'sched-sleep-d3'"
+      )
+      .run();
+
+    let caught: unknown = null;
+    try {
+      cutScheduleRange({ days: [3], startTime: '00:00', endTime: '01:00' });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ScheduleIntervalError);
+    expect((caught as ScheduleIntervalError).message).toContain('ambiguo');
+    expect(
+      listScheduleBlocks().find((b) => b.id === 'sched-sleep-d2')?.endTime
+    ).toBe('07:00');
+    expect(
+      listScheduleBlocks().find((b) => b.id === 'sched-sleep-d3')?.endTime
+    ).toBe('23:00');
   });
 
   it('rejects the whole paint batch when it overlaps a protected block', () => {
@@ -1182,6 +1344,178 @@ describe('SQLite layer (node:sqlite) & repositories', () => {
         (b) => b.dayOfWeek === 2 && b.blockType === 'meal' && b.startTime === '14:00'
       )
     ).toHaveLength(1);
+  });
+
+  it('updates a schedule block in place preserving untouched fields', () => {
+    const created = createScheduleBlock({
+      dayOfWeek: 2,
+      startTime: '08:00',
+      endTime: '09:00',
+      blockType: 'flexible',
+      label: 'Bloque editable',
+      isProtected: false,
+    });
+    const before = listScheduleBlocks();
+    const othersBefore = before
+      .filter((b) => b.id !== created.id)
+      .map((b) => `${b.id}:${b.startTime}-${b.endTime}:${b.label}:${b.updatedAt}`)
+      .sort();
+
+    const updated = updateScheduleBlock(created.id, {
+      label: 'Bloque renombrado',
+      blockType: 'personal',
+      endTime: '10:00',
+    });
+
+    expect(updated?.id).toBe(created.id);
+    expect(updated?.dayOfWeek).toBe(2);
+    expect(updated?.startTime).toBe('08:00');
+    expect(updated?.endTime).toBe('10:00');
+    expect(updated?.blockType).toBe('personal');
+    expect(updated?.label).toBe('Bloque renombrado');
+    expect(updated?.isProtected).toBe(false);
+    expect(updated?.createdAt).toBe(created.createdAt);
+
+    const after = listScheduleBlocks();
+    expect(after).toHaveLength(before.length);
+    expect(
+      after
+        .filter((b) => b.id !== created.id)
+        .map((b) => `${b.id}:${b.startTime}-${b.endTime}:${b.label}:${b.updatedAt}`)
+        .sort()
+    ).toEqual(othersBefore);
+    expect(updateScheduleBlock('sched-missing', { label: 'x' })).toBeNull();
+  });
+
+  it('rejects a schedule update that invades another protected block without mutating data', () => {
+    const created = createScheduleBlock({
+      dayOfWeek: 1,
+      startTime: '10:00',
+      endTime: '11:00',
+      blockType: 'flexible',
+      label: 'Franja libre',
+    });
+    const snapshot = listScheduleBlocks()
+      .map((b) => `${b.id}:${b.startTime}-${b.endTime}:${b.label}:${b.updatedAt}`)
+      .sort();
+
+    let caught: unknown = null;
+    try {
+      updateScheduleBlock(created.id, { startTime: '13:30', endTime: '15:30' });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ProtectedBlockOverlapError);
+    expect(caught).toMatchObject({
+      statusCode: 409,
+      code: 'PROTECTED_BLOCK_OVERLAP',
+    });
+    expect((caught as ProtectedBlockOverlapError).message).toContain('Comida');
+
+    expect(
+      listScheduleBlocks()
+        .map((b) => `${b.id}:${b.startTime}-${b.endTime}:${b.label}:${b.updatedAt}`)
+        .sort()
+    ).toEqual(snapshot);
+
+    expect(() =>
+      updateScheduleBlock(created.id, { startTime: '11:00', endTime: '11:00' })
+    ).toThrowError(ScheduleIntervalError);
+  });
+
+  it('keeps 24:00 ends and overnight blocks intact when editing', () => {
+    const trimmed = updateScheduleBlock('sched-sleep-d0', { endTime: '24:00' });
+    expect(trimmed?.startTime).toBe('23:00');
+    expect(trimmed?.endTime).toBe('24:00');
+    expect(trimmed?.isProtected).toBe(true);
+    expect(trimmed?.label).toBe('Sueño protegido');
+
+    const relabeled = updateScheduleBlock('sched-sleep-d1', {
+      label: 'Descanso nocturno',
+    });
+    expect(relabeled?.startTime).toBe('23:00');
+    expect(relabeled?.endTime).toBe('07:00');
+    expect(relabeled?.label).toBe('Descanso nocturno');
+
+    const shifted = updateScheduleBlock('sched-sleep-d2', {
+      startTime: '23:30',
+    });
+    expect(shifted?.startTime).toBe('23:30');
+    expect(shifted?.endTime).toBe('07:00');
+  });
+
+  it('edits metadata of a block that already overlaps a protected block without touching others', () => {
+    const created = createScheduleBlock({
+      dayOfWeek: 3,
+      startTime: '22:30',
+      endTime: '06:30',
+      blockType: 'flexible',
+      label: 'Bloque nocturno',
+      isProtected: false,
+    });
+    const othersBefore = listScheduleBlocks()
+      .filter((b) => b.id !== created.id)
+      .map((b) => `${b.id}:${b.startTime}-${b.endTime}:${b.label}:${b.updatedAt}`)
+      .sort();
+
+    const updated = updateScheduleBlock(created.id, {
+      label: 'Nocturno renombrado',
+      blockType: 'personal',
+      isProtected: true,
+      startTime: '22:30',
+      endTime: '06:30',
+    });
+
+    expect(updated?.id).toBe(created.id);
+    expect(updated?.dayOfWeek).toBe(3);
+    expect(updated?.startTime).toBe('22:30');
+    expect(updated?.endTime).toBe('06:30');
+    expect(updated?.label).toBe('Nocturno renombrado');
+    expect(updated?.blockType).toBe('personal');
+    expect(updated?.isProtected).toBe(true);
+    expect(updated?.createdAt).toBe(created.createdAt);
+
+    const after = listScheduleBlocks();
+    expect(after).toHaveLength(othersBefore.length + 1);
+    expect(
+      after
+        .filter((b) => b.id !== created.id)
+        .map((b) => `${b.id}:${b.startTime}-${b.endTime}:${b.label}:${b.updatedAt}`)
+        .sort()
+    ).toEqual(othersBefore);
+  });
+
+  it('still rejects moving a block that overlaps a protected block', () => {
+    const created = createScheduleBlock({
+      dayOfWeek: 3,
+      startTime: '22:30',
+      endTime: '06:30',
+      blockType: 'flexible',
+      label: 'Bloque nocturno',
+      isProtected: false,
+    });
+    const snapshot = listScheduleBlocks()
+      .map(
+        (b) =>
+          `${b.id}:${b.dayOfWeek}:${b.startTime}-${b.endTime}:${b.label}:${b.updatedAt}`
+      )
+      .sort();
+
+    expect(() =>
+      updateScheduleBlock(created.id, { startTime: '22:00' })
+    ).toThrow(ProtectedBlockOverlapError);
+    expect(() =>
+      updateScheduleBlock(created.id, { dayOfWeek: 4 })
+    ).toThrow(ProtectedBlockOverlapError);
+
+    expect(
+      listScheduleBlocks()
+        .map(
+          (b) =>
+            `${b.id}:${b.dayOfWeek}:${b.startTime}-${b.endTime}:${b.label}:${b.updatedAt}`
+        )
+        .sort()
+    ).toEqual(snapshot);
   });
 
   it('persists Kanban columns in canonical order and groups repeated categories', () => {

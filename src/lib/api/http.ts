@@ -3,6 +3,7 @@ import { ZodError } from 'zod';
 import { AiOfflineError } from '@/lib/ai/client';
 import {
   ProtectedBlockOverlapError,
+  ScheduleIntervalError,
   WipLimitExceededError,
 } from '@/lib/db/repositories';
 import { DocumentParseError } from '@/lib/docs/parser';
@@ -20,6 +21,16 @@ export function handleApiError(error: unknown): NextResponse {
   }
 
   if (error instanceof ProtectedBlockOverlapError) {
+    return NextResponse.json(
+      {
+        error: error.message,
+        code: error.code,
+      },
+      { status: error.statusCode }
+    );
+  }
+
+  if (error instanceof ScheduleIntervalError) {
     return NextResponse.json(
       {
         error: error.message,

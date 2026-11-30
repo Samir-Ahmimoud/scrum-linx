@@ -62,11 +62,11 @@ Aplicación web personal **local-first** con estética **Neo-Brutalista ergonóm
 ### Sprint 4 — Ceremonias de Sprint, Resumen de Dailies y Retroalimentación Automática (18 SP + P0)
 | ID | Épica | Prioridad | SP | Estado | Historia de Usuario |
 | :---: | :---: | :---: | :---: | :---: | :--- |
-| `US-00c` | E0 | P0 | TBD | `BACKLOG` | Absorber el feedback de la Sprint 3 Review. |
-| `US-12` | E5 | Must | 5 | `BACKLOG` | **Sprint Planning & Ciclo de Vida de Sprint** (crear sprint con Sprint Goal, comprometer SP/horas según capacidad real, activar/cerrar sprint con rollover). |
-| `US-13` | E5 | Must | 5 | `BACKLOG` | **Resumen Automático de Dailies & Sprint Review** generado por el SM al cerrar cada sprint (logros, bloqueos, decisiones y evolución diaria). |
-| `US-14` | E5 | Must | 5 | `BACKLOG` | **Retrospectiva & Motor de Optimización**: detectar cuellos de botella, proponer mejoras en 1 clic y reentrenar automáticamente los clasificadores rápidos con el histórico real. |
-| `US-15` | E5 | Should | 3 | `BACKLOG` | **Dashboard Neo-Brutalista de Métricas**: velocidad (SP/sprint), burndown, cumplimiento de timebox y equilibrio vida/trabajo. |
+| `US-00c` | E0 | P0 | TBD | `IN_SPRINT` | **Fixes P0 de Sprint 3 Review:** edición de bloques de calendario existentes (día, franja y horas) sin alterar el resto, y ciclo de vida de proyecto (**editar, archivar, restaurar y eliminar**) con confirmación explícita de pérdida de datos; herramientas y DB de pruebas aisladas. |
+| `US-12` | E5 | Must | 5 | `IN_SPRINT` | **Sprint Planning & Ciclo de Vida de Sprint** (crear sprint con Sprint Goal, comprometer SP/horas según capacidad real, activar/cerrar sprint con rollover); hipótesis inicial: sprint global que agrupa varios proyectos. |
+| `US-13` | E5 | Must | 5 | `IN_SPRINT` | **Resumen Automático de Dailies & Sprint Review** generado por el SM al cerrar cada sprint (logros, bloqueos, decisiones y evolución diaria). |
+| `US-14` | E5 | Must | 5 | `IN_SPRINT` | **Retrospectiva & Motor de Optimización**: detectar cuellos de botella, proponer mejoras en 1 clic y reentrenar automáticamente los clasificadores rápidos con el histórico real. |
+| `US-15` | E5 | Should | 3 | `IN_SPRINT` | **Dashboard Neo-Brutalista de Métricas**: velocidad (SP/sprint), burndown, cumplimiento de timebox y equilibrio vida/trabajo. |
 
 ### Sprint 5 — Ecosistema MCP Real y Pulido E2E (18 SP + P0)
 | ID | Épica | Prioridad | SP | Estado | Historia de Usuario |
@@ -83,3 +83,8 @@ Aplicación web personal **local-first** con estética **Neo-Brutalista ergonóm
 | `US-20` | E7 | Should | 8 | `BACKLOG` | **Landing Page Pública completa**: Hero CTA above the fold, Case Studies (`/case-studies`), FAQs (`/faq`), Real Reviews y Thank You page (`/thank-you`). |
 | `US-21` | E7 | Should | 5 | `BACKLOG` | **SEO, Social & Legal**: OpenGraph / Social Share image, Local Schema JSON-LD, Maps + Directions y Privacy Policy (`/privacy`). |
 | `US-22` | E7 | Could | 5 | `BACKLOG` | **Analítica Opt-In**: integración de Google Analytics (`NEXT_PUBLIC_GA_MEASUREMENT_ID`) con consentimiento explícito desde `/privacy`. |
+
+### Sprint posterior dedicado — Proveedor Privado, Harness y Gobernanza de Agentes (sin fecha ni SP estimados)
+| ID | Épica | Prioridad | SP | Estado | Historia de Usuario |
+| :---: | :---: | :---: | :---: | :---: | :--- |
+| `US-23` | E1 | Could | TBD | `BACKLOG` | **Solicitud reservada, no implementada:** proveedor privado + harness, token y URL, rate limits TPM/RPM, caché, agente económico, tools, evals, guardrails, trazabilidad y documentación. Se planificará en un sprint posterior dedicado, sin fecha ni SP estimados; el roadmap anterior no se modifica. |
