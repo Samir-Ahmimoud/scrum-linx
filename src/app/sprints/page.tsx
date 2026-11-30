@@ -24,6 +24,7 @@ import {
 } from 'react';
 import { BrutalSkeleton } from '@/components/BrutalSkeleton';
 import { useToast } from '@/components/ToastProvider';
+import { resolveDailyAssociationLabel } from '@/lib/ui/labels';
 import type {
   ProjectContextTag,
   ProjectWithCounts,
@@ -1161,6 +1162,7 @@ export default function SprintsPage() {
                   <th scope="col" className="p-2">Bloqueos</th>
                   <th scope="col" className="p-2">Aplicadas</th>
                   <th scope="col" className="p-2">Descartadas</th>
+                  <th scope="col" className="p-2">Asociación</th>
                 </tr>
               </thead>
               <tbody>
@@ -1180,6 +1182,12 @@ export default function SprintsPage() {
                     </td>
                     <td className="p-2 font-mono">{point.actionsApplied}</td>
                     <td className="p-2 font-mono">{point.actionsDiscarded}</td>
+                    <td className="p-2">
+                      {resolveDailyAssociationLabel(
+                        selectedSprint.report?.dailySnapshot?.checkins,
+                        point.checkinId
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -38,6 +38,7 @@ import type {
   UserStory,
   WipSummary,
 } from '@/types/scrum';
+import { DAILY_ACTIVE_SPRINT_SUBQUERY } from './daily-sprint-association';
 import { getDb, toPlainList, toPlainOrNull } from './index';
 import { getDefaultAiConfig, getDefaultUiConfig } from './schema';
 
@@ -217,6 +218,8 @@ interface DailyCheckinRow extends Record<string, unknown> {
   sm_summary: string;
   proposed_actions_json: string;
   source: 'ai' | 'fallback';
+  sprint_id: string | null;
+  sprint_association_recorded: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -554,6 +557,12 @@ function mapDailyCheckin(row: DailyCheckinRow): DailyCheckin {
       []
     ),
     source: row.source === 'ai' ? 'ai' : 'fallback',
+    sprintId: row.sprint_id ?? null,
+    sprintAssociationRecorded:
+      row.sprint_association_recorded === null ||
+      row.sprint_association_recorded === undefined
+        ? null
+        : Number(row.sprint_association_recorded) === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -2832,8 +2841,12 @@ export function createDailyCheckin(input: {
   db.prepare(`
     INSERT INTO daily_checkins (
       id, project_id, date_iso, did_yesterday, doing_today, blockers,
-      energy_level, timebox_seconds, timebox_measured, sm_summary, proposed_actions_json, source, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      energy_level, timebox_seconds, timebox_measured, sm_summary, proposed_actions_json, source,
+      sprint_id, sprint_association_recorded, created_at, updated_at
+    ) VALUES (
+      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+      ${DAILY_ACTIVE_SPRINT_SUBQUERY}, 1, ?, ?
+    )
   `).run(
     id,
     input.projectId,
@@ -3317,7 +3330,8 @@ function cutScheduleRangeTx(
   days: number[],
   startTime: string,
   endTime: string,
-  blockTypes?: ScheduleBlockType[]
+  blockTypes?: ScheduleBlockType[],
+  blockId?: string
 ): number {
   const cutStart = parseTimeToMinutes(startTime);
   const cutEnd = parseTimeToMinutes(endTime);
@@ -3336,6 +3350,9 @@ function cutScheduleRangeTx(
         .all(day, (day + 6) % 7)
     );
     for (const row of rows) {
+      if (blockId && row.id !== blockId) {
+        continue;
+      }
       if (blockTypes && blockTypes.length > 0 && !blockTypes.includes(row.block_type)) {
         continue;
       }
@@ -3409,6 +3426,7 @@ export function cutScheduleRange(input: {
   startTime: string;
   endTime: string;
   blockTypes?: ScheduleBlockType[];
+  blockId?: string;
 }): {
   affectedCount: number;
   blocks: LifeScheduleBlock[];
@@ -3424,7 +3442,8 @@ export function cutScheduleRange(input: {
       days,
       input.startTime,
       input.endTime,
-      input.blockTypes
+      input.blockTypes,
+      input.blockId
     );
   });
   return {

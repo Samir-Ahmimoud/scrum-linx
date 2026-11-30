@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
 import { NextRequest } from 'next/server';
 import { GET as getReportRoute } from '@/app/api/sprints/[id]/report/route';
 import {
@@ -15,6 +16,7 @@ import {
   updateDailyCheckinActions,
   updateTaskWithReorder,
 } from '@/lib/db/repositories';
+import { ensureSchema } from '@/lib/db/schema';
 import {
   SprintError,
   activateSprint,
@@ -190,7 +192,7 @@ describe('sprint report: snapshot de dailies al cierre', () => {
     expect(JSON.stringify(report)).not.toContain('Bloqueo previo');
   });
 
-  it('filtra dailies por created_at y no por date_iso', () => {
+  it('filtra entradas heredadas por created_at y no por date_iso', () => {
     const project = makeProject();
     const task = makeTask(project.id, 'Tarea del sprint');
     const sprint = createSprint({
@@ -221,7 +223,9 @@ describe('sprint report: snapshot de dailies al cierre', () => {
       Date.parse(activated.activatedAt ?? '') - 60000
     ).toISOString();
     getDb()
-      .prepare('UPDATE daily_checkins SET created_at = ? WHERE id = ?')
+      .prepare(
+        'UPDATE daily_checkins SET created_at = ?, sprint_id = NULL, sprint_association_recorded = NULL WHERE id = ?'
+      )
       .run(beforeActivation, previa.id);
     const durante = createDailyCheckin({
       projectId: project.id,
@@ -248,7 +252,9 @@ describe('sprint report: snapshot de dailies al cierre', () => {
       source: 'fallback',
     });
     getDb()
-      .prepare('UPDATE daily_checkins SET created_at = ? WHERE id = ?')
+      .prepare(
+        'UPDATE daily_checkins SET created_at = ?, sprint_id = NULL, sprint_association_recorded = NULL WHERE id = ?'
+      )
       .run('2099-01-01T00:00:00.000Z', futura.id);
 
     const result = closeSprint(sprint.id);
@@ -257,6 +263,8 @@ describe('sprint report: snapshot de dailies al cierre', () => {
       durante.id,
     ]);
     expect(snapshot?.checkins[0].dateIso).toBe(previousDay(day));
+    expect(snapshot?.checkins[0].sprintId).toBe(sprint.id);
+    expect(snapshot?.checkins[0].association).toBe('directa');
     expect(snapshot?.checkins.some((checkin) => checkin.checkinId === previa.id)).toBe(
       false
     );
@@ -274,6 +282,414 @@ describe('sprint report: snapshot de dailies al cierre', () => {
     expect(JSON.stringify(result.sprint.report)).not.toContain(
       'Daily futura sin relación'
     );
+  });
+});
+
+describe('sprint report: procedencia de dailies', () => {
+  beforeEach(() => {
+    resetDbForTests(':memory:');
+  });
+
+  afterEach(() => {
+    closeDb();
+  });
+
+  it('registra la asociación sin sprint activo y no la vincula a ningún sprint', () => {
+    const project = makeProject();
+    const task = makeTask(project.id, 'Tarea sin sprint');
+    const daily = createDailyCheckin({
+      projectId: project.id,
+      dateIso: '2026-12-01',
+      didYesterday: 'Sin sprint',
+      doingToday: 'Nada',
+      blockers: '',
+      energyLevel: 3,
+      timeboxSeconds: 600,
+      smSummary: 'Resumen sin sprint',
+      proposedActions: [],
+      source: 'fallback',
+    });
+    expect(daily.sprintId).toBeNull();
+    expect(daily.sprintAssociationRecorded).toBe(true);
+
+    const sprint = createSprint({
+      name: 'Sprint posterior',
+      goal: 'No asociar dailies previas',
+      startDate: '2026-12-01',
+      endDate: '2026-12-05',
+      taskIds: [task.id],
+    });
+    const activated = activateSprint(sprint.id);
+    getDb()
+      .prepare('UPDATE daily_checkins SET created_at = ? WHERE id = ?')
+      .run(activated.activatedAt, daily.id);
+    const report = closeSprint(sprint.id).sprint.report;
+    expect(report?.dailySnapshot.checkins).toHaveLength(0);
+    expect(JSON.stringify(report)).not.toContain('Resumen sin sprint');
+  });
+
+  it('vincula la daily al sprint activo en el momento de guardar', () => {
+    const project = makeProject();
+    const task = makeTask(project.id, 'Tarea vinculada');
+    const sprint = createSprint({
+      name: 'Sprint vinculado',
+      goal: 'Asociación directa',
+      startDate: '2026-12-01',
+      endDate: '2026-12-05',
+      taskIds: [task.id],
+    });
+    const activated = activateSprint(sprint.id);
+    const day = (activated.activatedAt ?? '').slice(0, 10);
+    const daily = createDailyCheckin({
+      projectId: project.id,
+      dateIso: day,
+      didYesterday: 'Trabajo del sprint',
+      doingToday: 'Seguir',
+      blockers: '',
+      energyLevel: 4,
+      timeboxSeconds: 900,
+      smSummary: 'Resumen directo',
+      proposedActions: [],
+      source: 'ai',
+    });
+    expect(daily.sprintId).toBe(sprint.id);
+    expect(daily.sprintAssociationRecorded).toBe(true);
+
+    const report = closeSprint(sprint.id).sprint.report;
+    expect(report?.dailySnapshot.checkins.map((c) => c.checkinId)).toEqual([
+      daily.id,
+    ]);
+    expect(report?.dailySnapshot.checkins[0].association).toBe('directa');
+    expect(report?.dailySnapshot.checkins[0].sprintId).toBe(sprint.id);
+  });
+
+  it('no asocia dailies de otro sprint aunque las fechas coincidan', () => {
+    const project = makeProject();
+    const task = makeTask(project.id, 'Tarea compartida');
+    const first = createSprint({
+      name: 'Sprint A',
+      goal: 'Primero',
+      startDate: '2026-12-01',
+      endDate: '2026-12-05',
+      taskIds: [task.id],
+    });
+    const firstActivated = activateSprint(first.id);
+    const day = (firstActivated.activatedAt ?? '').slice(0, 10);
+    const dailyFirst = createDailyCheckin({
+      projectId: project.id,
+      dateIso: day,
+      didYesterday: 'Daily del sprint A',
+      doingToday: 'Seguir',
+      blockers: '',
+      energyLevel: 3,
+      timeboxSeconds: 600,
+      smSummary: 'Resumen A',
+      proposedActions: [],
+      source: 'fallback',
+    });
+    const firstReport = closeSprint(first.id).sprint.report;
+
+    const second = createSprint({
+      name: 'Sprint B',
+      goal: 'Segundo',
+      startDate: '2026-12-06',
+      endDate: '2026-12-10',
+      taskIds: [task.id],
+    });
+    activateSprint(second.id);
+    const dailySecond = createDailyCheckin({
+      projectId: project.id,
+      dateIso: day,
+      didYesterday: 'Daily del sprint B',
+      doingToday: 'Seguir',
+      blockers: '',
+      energyLevel: 3,
+      timeboxSeconds: 600,
+      smSummary: 'Resumen B',
+      proposedActions: [],
+      source: 'fallback',
+    });
+    const secondReport = closeSprint(second.id).sprint.report;
+
+    expect(dailyFirst.sprintId).toBe(first.id);
+    expect(dailySecond.sprintId).toBe(second.id);
+    expect(firstReport?.dailySnapshot.checkins.map((c) => c.checkinId)).toEqual([
+      dailyFirst.id,
+    ]);
+    expect(secondReport?.dailySnapshot.checkins.map((c) => c.checkinId)).toEqual([
+      dailySecond.id,
+    ]);
+  });
+
+});
+
+describe('sprint report: procedencia de dailies en cierre y mezcla', () => {
+  beforeEach(() => {
+    resetDbForTests(':memory:');
+  });
+
+  afterEach(() => {
+    closeDb();
+  });
+
+  it('asigna al nuevo sprint cuando cierre y activación comparten timestamp', () => {
+    const project = makeProject();
+    const task = makeTask(project.id, 'Tarea reutilizada');
+    const first = createSprint({
+      name: 'Sprint inmediato A',
+      goal: 'Cerrar',
+      startDate: '2026-12-01',
+      endDate: '2026-12-05',
+      taskIds: [task.id],
+    });
+    activateSprint(first.id);
+    const firstClosed = closeSprint(first.id);
+    const second = createSprint({
+      name: 'Sprint inmediato B',
+      goal: 'Activar',
+      startDate: '2026-12-06',
+      endDate: '2026-12-10',
+      taskIds: [task.id],
+    });
+    activateSprint(second.id);
+    getDb()
+      .prepare('UPDATE sprints SET activated_at = ? WHERE id = ?')
+      .run(firstClosed.sprint.closedAt, second.id);
+
+    const daily = createDailyCheckin({
+      projectId: project.id,
+      dateIso: '2026-12-06',
+      didYesterday: 'Daily del sprint inmediato',
+      doingToday: 'Seguir',
+      blockers: '',
+      energyLevel: 3,
+      timeboxSeconds: 600,
+      smSummary: 'Resumen inmediato',
+      proposedActions: [],
+      source: 'fallback',
+    });
+    expect(daily.sprintId).toBe(second.id);
+
+    const secondReport = closeSprint(second.id).sprint.report;
+    expect(secondReport?.dailySnapshot.checkins.map((c) => c.checkinId)).toEqual([
+      daily.id,
+    ]);
+    expect(secondReport?.dailySnapshot.checkins[0].association).toBe('directa');
+    expect(getSprintReport(first.id)?.dailySnapshot.checkins).toHaveLength(0);
+  });
+
+  it('no incluye dailies guardadas tras el cierre ni reescribe el reporte', () => {
+    const project = makeProject();
+    const task = makeTask(project.id, 'Tarea cerrada');
+    const sprint = createSprint({
+      name: 'Sprint cerrado',
+      goal: 'Congelar reporte',
+      startDate: '2026-12-01',
+      endDate: '2026-12-05',
+      taskIds: [task.id],
+    });
+    const activated = activateSprint(sprint.id);
+    const day = (activated.activatedAt ?? '').slice(0, 10);
+    const during = createDailyCheckin({
+      projectId: project.id,
+      dateIso: day,
+      didYesterday: 'Daily durante el sprint',
+      doingToday: 'Seguir',
+      blockers: '',
+      energyLevel: 3,
+      timeboxSeconds: 600,
+      smSummary: 'Resumen durante',
+      proposedActions: [],
+      source: 'fallback',
+    });
+    closeSprint(sprint.id);
+    const stored = getSprintReport(sprint.id);
+
+    const after = createDailyCheckin({
+      projectId: project.id,
+      dateIso: day,
+      didYesterday: 'Daily posterior al cierre',
+      doingToday: 'Nada',
+      blockers: '',
+      energyLevel: 3,
+      timeboxSeconds: 600,
+      smSummary: 'Resumen posterior al cierre',
+      proposedActions: [],
+      source: 'fallback',
+    });
+    expect(after.sprintId).toBeNull();
+    expect(after.sprintAssociationRecorded).toBe(true);
+    expect(getSprintReport(sprint.id)).toEqual(stored);
+    expect(stored?.dailySnapshot.checkins.map((c) => c.checkinId)).toEqual([
+      during.id,
+    ]);
+    expect(JSON.stringify(stored)).not.toContain('Resumen posterior al cierre');
+  });
+
+  it('distingue procedencia directa y aproximada en el mismo reporte', () => {
+    const project = makeProject();
+    const task = makeTask(project.id, 'Tarea mixta');
+    const sprint = createSprint({
+      name: 'Sprint mixto',
+      goal: 'Mezclar procedencias',
+      startDate: '2026-12-01',
+      endDate: '2026-12-05',
+      taskIds: [task.id],
+    });
+    const activated = activateSprint(sprint.id);
+    const day = (activated.activatedAt ?? '').slice(0, 10);
+    const legacy = createDailyCheckin({
+      projectId: project.id,
+      dateIso: day,
+      didYesterday: 'Entrada heredada',
+      doingToday: 'Seguir',
+      blockers: '',
+      energyLevel: 3,
+      timeboxSeconds: 600,
+      smSummary: 'Resumen heredado',
+      proposedActions: [],
+      source: 'fallback',
+    });
+    getDb()
+      .prepare(
+        'UPDATE daily_checkins SET created_at = ?, sprint_id = NULL, sprint_association_recorded = NULL WHERE id = ?'
+      )
+      .run(activated.activatedAt ?? '', legacy.id);
+    const direct = createDailyCheckin({
+      projectId: project.id,
+      dateIso: day,
+      didYesterday: 'Entrada directa',
+      doingToday: 'Seguir',
+      blockers: '',
+      energyLevel: 3,
+      timeboxSeconds: 600,
+      smSummary: 'Resumen directo',
+      proposedActions: [],
+      source: 'fallback',
+    });
+
+    const report = closeSprint(sprint.id).sprint.report;
+    expect(report?.dailySnapshot.checkins.map((c) => c.checkinId)).toEqual([
+      legacy.id,
+      direct.id,
+    ]);
+    expect(report?.dailySnapshot.checkins.map((c) => c.association)).toEqual([
+      'temporal_aproximada',
+      'directa',
+    ]);
+    expect(report?.dailySnapshot.checkins[0].sprintId).toBeNull();
+    expect(report?.dailySnapshot.checkins[1].sprintId).toBe(sprint.id);
+    expect(report?.dailySnapshot.associationNote).toContain('directa');
+    expect(report?.dailySnapshot.associationNote).toContain('aproximada');
+  });
+
+});
+
+describe('sprint report: migración de dailies heredadas', () => {
+  beforeEach(() => {
+    resetDbForTests(':memory:');
+  });
+
+  afterEach(() => {
+    closeDb();
+  });
+
+  it('migra una base antigua sin columnas de asociación', () => {
+    const legacyDb = new DatabaseSync(':memory:');
+    legacyDb.exec('PRAGMA foreign_keys = OFF;');
+    legacyDb.exec(`
+      CREATE TABLE daily_checkins (
+        id TEXT PRIMARY KEY,
+        project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+        date_iso TEXT NOT NULL,
+        did_yesterday TEXT NOT NULL,
+        doing_today TEXT NOT NULL,
+        blockers TEXT NOT NULL,
+        energy_level INTEGER NOT NULL,
+        timebox_seconds INTEGER NOT NULL,
+        timebox_measured INTEGER,
+        sm_summary TEXT NOT NULL,
+        proposed_actions_json TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'fallback',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+    legacyDb
+      .prepare(`
+        INSERT INTO daily_checkins (
+          id, project_id, date_iso, did_yesterday, doing_today, blockers,
+          energy_level, timebox_seconds, timebox_measured, sm_summary,
+          proposed_actions_json, source, created_at, updated_at
+        ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        'daily_legacy',
+        '2026-12-01',
+        'Heredada',
+        'Seguir',
+        '',
+        3,
+        600,
+        'Resumen heredado',
+        '[]',
+        'fallback',
+        '2026-11-30T00:00:00.000Z',
+        '2026-11-30T00:00:00.000Z'
+      );
+    ensureSchema(legacyDb);
+    ensureSchema(legacyDb);
+
+    const columns = legacyDb
+      .prepare('PRAGMA table_info(daily_checkins)')
+      .all()
+      .map((row) => String((row as Record<string, unknown>).name));
+    expect(columns).toContain('sprint_id');
+    expect(columns).toContain('sprint_association_recorded');
+
+    const legacyRow = legacyDb
+      .prepare(
+        'SELECT date_iso, did_yesterday, sm_summary, sprint_id, sprint_association_recorded FROM daily_checkins WHERE id = ?'
+      )
+      .get('daily_legacy') as {
+      date_iso: string;
+      did_yesterday: string;
+      sm_summary: string;
+      sprint_id: string | null;
+      sprint_association_recorded: number | null;
+    };
+    expect(legacyRow.date_iso).toBe('2026-12-01');
+    expect(legacyRow.did_yesterday).toBe('Heredada');
+    expect(legacyRow.sm_summary).toBe('Resumen heredado');
+    expect(legacyRow.sprint_id).toBeNull();
+    expect(legacyRow.sprint_association_recorded).toBeNull();
+
+    legacyDb
+      .prepare(
+        `INSERT INTO sprints (id, name, goal, status, start_date, end_date, created_at, updated_at)
+         VALUES ('sprint_migrado', 'Sprint migrado', 'Asociar', 'active', '2026-12-01', '2026-12-05', '2026-11-30T00:00:00.000Z', '2026-11-30T00:00:00.000Z')`
+      )
+      .run();
+    legacyDb
+      .prepare(
+        `UPDATE daily_checkins
+         SET sprint_id = (SELECT id FROM sprints WHERE status = 'active' LIMIT 1),
+             sprint_association_recorded = 1
+         WHERE id = ?`
+      )
+      .run('daily_legacy');
+    const associated = legacyDb
+      .prepare(
+        'SELECT sprint_id, sprint_association_recorded FROM daily_checkins WHERE id = ?'
+      )
+      .get('daily_legacy') as {
+      sprint_id: string | null;
+      sprint_association_recorded: number | null;
+    };
+    expect(associated.sprint_id).toBe('sprint_migrado');
+    expect(associated.sprint_association_recorded).toBe(1);
+
+    legacyDb.close();
   });
 });
 

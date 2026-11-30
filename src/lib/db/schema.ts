@@ -172,6 +172,8 @@ export function ensureSchema(db: DatabaseSync): void {
       sm_summary TEXT NOT NULL,
       proposed_actions_json TEXT NOT NULL,
       source TEXT NOT NULL DEFAULT 'fallback',
+      sprint_id TEXT REFERENCES sprints(id) ON DELETE SET NULL,
+      sprint_association_recorded INTEGER,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -338,6 +340,16 @@ function runColumnMigrations(db: DatabaseSync): void {
   }
   if (!hasColumn(db, 'daily_checkins', 'timebox_measured')) {
     db.exec('ALTER TABLE daily_checkins ADD COLUMN timebox_measured INTEGER;');
+  }
+  if (!hasColumn(db, 'daily_checkins', 'sprint_id')) {
+    db.exec(
+      'ALTER TABLE daily_checkins ADD COLUMN sprint_id TEXT REFERENCES sprints(id) ON DELETE SET NULL;'
+    );
+  }
+  if (!hasColumn(db, 'daily_checkins', 'sprint_association_recorded')) {
+    db.exec(
+      'ALTER TABLE daily_checkins ADD COLUMN sprint_association_recorded INTEGER;'
+    );
   }
 
   db.exec(

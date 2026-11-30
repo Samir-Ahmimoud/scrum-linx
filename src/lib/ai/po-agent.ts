@@ -99,7 +99,7 @@ export const BacklogDraftStorySchema = z.object({
   acceptanceCriteria: z.array(z.string().min(1)).min(1),
   storyPoints: FibonacciPointsSchema,
   priority: PrioritySchema,
-  tasks: z.array(BacklogDraftTaskSchema).min(1),
+  tasks: z.array(BacklogDraftTaskSchema),
 });
 
 export const BacklogDraftEpicSchema = z.object({
@@ -172,8 +172,7 @@ export const CommitBacklogDraftSchema = z.object({
                         status: t.status,
                       };
                     })
-                )
-                .min(1),
+                ),
             })
           )
           .min(1),
@@ -624,10 +623,11 @@ export async function generateBacklogDraft(params: {
     '- Usa Story Points exclusivamente de la escala Fibonacci: 1, 2, 3, 5, 8 o 13 (NUNCA uses 4, 6, 7, 9, 10).',
     '- Incluye un "sprintGoal" concreto y verificable (1-2 frases).',
     '- Genera entre 2 y 3 "epics" enfocadas en el MVP con colores hex válidos (ej: "#FFDE59", "#5CE1E6", "#FF6B6B", "#7ED957").',
-    '- Cada Epic tiene 1-2 "userStories" con "acceptanceCriteria" verificables (2 criterios concisos por historia) y 2 "tasks" concretas.',
+    '- Cada Epic tiene 1-2 "userStories" con "acceptanceCriteria" verificables (2 criterios concisos por historia) y puede incluir 0-2 "tasks" concretas.',
     '- Mantén títulos y descripciones breves, claros y accionables (1 frase por descripción).',
     '- Cada Task debe incluir "estimatedHours" realista en horas (valores sugeridos: 0.5, 1, 1.5, 2, 4, 8) y "priority" ("low"|"medium"|"high"|"critical").',
-    '- No dejes arrays vacíos en epics, userStories, acceptanceCriteria ni tasks.',
+    '- Las "tasks" son opcionales: sugiérelas cuando aporten detalle accionable y usa "tasks": [] cuando la historia no las necesite.',
+    '- No dejes arrays vacíos en epics, userStories ni acceptanceCriteria.',
     'Esquema JSON:',
     '{',
     '  "sprintGoal": string,',

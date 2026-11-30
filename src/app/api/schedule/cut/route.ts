@@ -33,6 +33,7 @@ const BodySchema = z
         ])
       )
       .optional(),
+    blockId: z.string().trim().min(1).optional(),
   })
   .refine((value) => toMinutes(value.startTime) < toMinutes(value.endTime), {
     message: 'La hora de fin debe ser posterior a la de inicio.',

@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type {
   DailyActionStatus,
-  DailyProposedAction,
   LifeScheduleBlock,
   ProjectContextTag,
   ProjectStatus,
@@ -30,6 +29,7 @@ import type {
   SprintVelocityPoint,
   TaskStatus,
 } from '@/types/scrum';
+import { loadDailySnapshotTx } from './daily-sprint-association';
 import { getDb, toPlainList, toPlainOrNull } from './index';
 import {
   createTaskTx,
@@ -803,23 +803,6 @@ export function activateSprint(id: string): Sprint {
   return runInTransaction(db, () => activateSprintTx(db, id));
 }
 
-interface DailyCheckinSourceRow extends Record<string, unknown> {
-  id: string;
-  project_id: string | null;
-  date_iso: string;
-  did_yesterday: string;
-  doing_today: string;
-  blockers: string;
-  energy_level: number;
-  timebox_seconds: number;
-  timebox_measured: number | null;
-  sm_summary: string;
-  proposed_actions_json: string;
-  source: string;
-  created_at: string;
-  updated_at: string;
-}
-
 interface SprintVelocityRow extends Record<string, unknown> {
   id: string;
   name: string;
@@ -829,61 +812,8 @@ interface SprintVelocityRow extends Record<string, unknown> {
   unknown_tasks: number;
 }
 
-const DAILY_ASSOCIATION_NOTE =
-  'Asociación temporal aproximada: se incluyen los dailies creados entre activated_at y closed_at en UTC; date_iso sólo se presenta como fecha declarada y no filtra la pertenencia al sprint, que no se garantiza.';
-
 const RETRO_NOTE =
   'Indicios deterministas sin causalidad atribuida: no se afirma que los bloqueos o las tareas sin terminar hayan causado el resultado. Las propuestas basadas en datos pueden convertirse en tareas de backlog tras elegir proyecto y confirmar; las aplicaciones se registran fuera de este snapshot y no lo modifican.';
-
-function mapDailySnapshot(
-  row: DailyCheckinSourceRow
-): SprintDailyCheckinSnapshot {
-  return {
-    checkinId: row.id,
-    projectId: row.project_id ?? null,
-    dateIso: row.date_iso,
-    didYesterday: row.did_yesterday,
-    doingToday: row.doing_today,
-    blockers: row.blockers,
-    energyLevel: Number(row.energy_level),
-    timeboxSeconds: Number(row.timebox_seconds),
-    timeboxMeasured:
-      row.timebox_measured === null || row.timebox_measured === undefined
-        ? null
-        : Number(row.timebox_measured) === 1,
-    smSummary: row.sm_summary,
-    proposedActions: safeParseJson<DailyProposedAction[]>(
-      row.proposed_actions_json,
-      []
-    ),
-    source: row.source === 'ai' ? 'ai' : 'fallback',
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
-function loadDailySnapshotTx(
-  db: DatabaseSync,
-  intervalStart: string | null,
-  intervalEnd: string | null
-): SprintDailySnapshot {
-  const rows =
-    intervalStart && intervalEnd
-      ? toPlainList<DailyCheckinSourceRow>(
-          db
-            .prepare(
-              'SELECT * FROM daily_checkins WHERE created_at >= ? AND created_at <= ? ORDER BY created_at ASC, date_iso ASC'
-            )
-            .all(intervalStart, intervalEnd)
-        )
-      : [];
-  return {
-    intervalStart,
-    intervalEnd,
-    associationNote: DAILY_ASSOCIATION_NOTE,
-    checkins: rows.map(mapDailySnapshot),
-  };
-}
 
 function buildDeclaredEntries(
   checkins: SprintDailyCheckinSnapshot[],
@@ -1214,7 +1144,12 @@ function buildSprintReportTx(
   generatedAt: string
 ): SprintReport {
   const tasks = loadSprintTaskRows(db, row.id).map(mapSprintTask);
-  const snapshot = loadDailySnapshotTx(db, row.activated_at, row.closed_at);
+  const snapshot = loadDailySnapshotTx(
+    db,
+    row.id,
+    row.activated_at,
+    row.closed_at
+  );
   const blockers = buildDeclaredEntries(snapshot.checkins, 'blockers');
   const capacity = safeParseJson<SprintCapacitySnapshot | null>(
     row.capacity_snapshot_json,

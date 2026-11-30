@@ -434,6 +434,48 @@ describe('SQLite layer (node:sqlite) & repositories', () => {
     expect(updatedSession?.draftBacklog?.sprintGoal).toBe(draft.sprintGoal);
   });
 
+  it('persists a story with empty tasks array and creates no tasks', () => {
+    const project = createProject({
+      name: 'Proyecto Historia Sin Tasks',
+      description: 'Validar que las tasks son opcionales en el commit.',
+    });
+
+    const draft: BacklogDraft = {
+      sprintGoal: 'Entregar historias sin tasks al Kanban.',
+      epics: [
+        {
+          tempId: 'ep-1',
+          title: 'Épica sin tasks',
+          description: 'Solo historias.',
+          color: '#FFDE59',
+          userStories: [
+            {
+              tempId: 'us-1',
+              title: 'Historia sin tasks',
+              description: 'Debe persistirse igualmente.',
+              acceptanceCriteria: ['La historia queda en el backlog'],
+              storyPoints: 2,
+              priority: 'medium',
+              tasks: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    const committed = commitBacklogDraft({
+      projectId: project.id,
+      draft,
+    });
+
+    expect(committed.project.storyCount).toBe(1);
+    expect(committed.project.taskCount).toBe(0);
+    expect(committed.userStories).toHaveLength(1);
+    expect(committed.tasks).toHaveLength(0);
+    expect(listUserStories(project.id)).toHaveLength(1);
+    expect(listTasks({ projectId: project.id })).toHaveLength(0);
+  });
+
   it('rolls back the entire transaction when commitBacklogDraft fails mid-way', () => {
     const project = createProject({
       name: 'Rollback Test',
@@ -1256,6 +1298,92 @@ describe('SQLite layer (node:sqlite) & repositories', () => {
         .map((b) => `${b.startTime}-${b.endTime}`)
         .sort()
     ).toEqual(['00:00-07:00', '23:00-07:00']);
+  });
+
+  it('cuts only the block id given and leaves an overlapping same-type block untouched', () => {
+    const target = createScheduleBlock({
+      dayOfWeek: 2,
+      startTime: '22:00',
+      endTime: '06:00',
+      blockType: 'sleep',
+      label: 'Sueño A',
+    });
+    const twin = createScheduleBlock({
+      dayOfWeek: 2,
+      startTime: '23:00',
+      endTime: '07:00',
+      blockType: 'sleep',
+      label: 'Sueño B',
+    });
+    const twinBefore = listScheduleBlocks().find((b) => b.id === twin.id);
+
+    const result = cutScheduleRange({
+      days: [3],
+      startTime: '00:00',
+      endTime: '06:00',
+      blockTypes: ['sleep'],
+      blockId: target.id,
+    });
+
+    expect(result.affectedCount).toBe(1);
+    const trimmed = result.blocks.filter((b) => b.id === target.id);
+    expect(trimmed).toHaveLength(1);
+    expect(trimmed[0].dayOfWeek).toBe(2);
+    expect(trimmed[0].startTime).toBe('22:00');
+    expect(trimmed[0].endTime).toBe('24:00');
+    expect(result.blocks.find((b) => b.id === twin.id)).toEqual(twinBefore);
+  });
+
+  it('keeps the unfiltered cut behaviour when blockId is omitted', () => {
+    const first = createScheduleBlock({
+      dayOfWeek: 2,
+      startTime: '22:00',
+      endTime: '06:00',
+      blockType: 'sleep',
+      label: 'Sueño A',
+    });
+    const second = createScheduleBlock({
+      dayOfWeek: 2,
+      startTime: '23:00',
+      endTime: '07:00',
+      blockType: 'sleep',
+      label: 'Sueño B',
+    });
+
+    const result = cutScheduleRange({
+      days: [3],
+      startTime: '00:00',
+      endTime: '06:00',
+      blockTypes: ['sleep'],
+    });
+
+    expect(result.affectedCount).toBe(3);
+    expect(result.blocks.find((b) => b.id === first.id)?.endTime).toBe('24:00');
+    expect(result.blocks.find((b) => b.id === second.id)?.endTime).toBe('24:00');
+    expect(result.blocks.find((b) => b.id === 'sched-sleep-d2')?.endTime).toBe(
+      '24:00'
+    );
+  });
+
+  it('does not touch any block when blockId does not exist', () => {
+    const snapshot = listScheduleBlocks()
+      .map((b) => `${b.id}:${b.dayOfWeek}:${b.startTime}-${b.endTime}:${b.updatedAt}`)
+      .sort();
+
+    const result = cutScheduleRange({
+      days: [1],
+      startTime: '00:00',
+      endTime: '07:00',
+      blockTypes: ['sleep'],
+      blockId: 'sched-missing',
+    });
+
+    expect(result.affectedCount).toBe(0);
+    expect(
+      listScheduleBlocks()
+        .map((b) => `${b.id}:${b.dayOfWeek}:${b.startTime}-${b.endTime}:${b.updatedAt}`)
+        .sort()
+    ).toEqual(snapshot);
   });
 
   it('rejects an update that invades the protected tail of the previous day', () => {

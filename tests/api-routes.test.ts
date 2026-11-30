@@ -5,6 +5,8 @@ import {
   PATCH as patchProjectRoute,
 } from '@/app/api/projects/[id]/route';
 import { PATCH as patchScheduleRoute } from '@/app/api/schedule/[id]/route';
+import { POST as cutScheduleRoute } from '@/app/api/schedule/cut/route';
+import { POST as commitBacklogRoute } from '@/app/api/projects/[id]/grill/commit/route';
 import { closeDb, resetDbForTests } from '@/lib/db';
 import {
   addProjectDocument,
@@ -13,11 +15,13 @@ import {
   getProjectById,
   listProjectDocuments,
   listScheduleBlocks,
+  listTasks,
+  listUserStories,
 } from '@/lib/db/repositories';
 
 function jsonRequest(
   url: string,
-  method: 'PATCH' | 'DELETE',
+  method: 'PATCH' | 'DELETE' | 'POST',
   body?: unknown
 ): NextRequest {
   return new NextRequest(url, {
@@ -183,6 +187,154 @@ describe('API routes: schedule PATCH & project DELETE confirmation', () => {
   });
 });
 
+describe('API routes: POST /api/schedule/cut focused by blockId', () => {
+  beforeEach(() => {
+    resetDbForTests(':memory:');
+  });
+
+  afterEach(() => {
+    closeDb();
+  });
+
+  function seedOvernightPair(): { targetId: string; twinId: string } {
+    const target = createScheduleBlock({
+      dayOfWeek: 2,
+      startTime: '22:00',
+      endTime: '06:00',
+      blockType: 'sleep',
+      label: 'Sueño A',
+    });
+    const twin = createScheduleBlock({
+      dayOfWeek: 2,
+      startTime: '23:00',
+      endTime: '07:00',
+      blockType: 'sleep',
+      label: 'Sueño B',
+    });
+    return { targetId: target.id, twinId: twin.id };
+  }
+
+  it('cuts only the requested block and keeps the overlapping twin identical', async () => {
+    const { targetId, twinId } = seedOvernightPair();
+    const twinBefore = listScheduleBlocks().find((b) => b.id === twinId);
+
+    const res = await cutScheduleRoute(
+      jsonRequest('http://localhost/api/schedule/cut', 'POST', {
+        days: [3],
+        startTime: '00:00',
+        endTime: '06:00',
+        blockTypes: ['sleep'],
+        blockId: targetId,
+      })
+    );
+    const data = (await res.json()) as {
+      affectedCount: number;
+      blocks: { id: string; startTime: string; endTime: string }[];
+    };
+
+    expect(res.status).toBe(200);
+    expect(data.affectedCount).toBe(1);
+    expect(data.blocks.find((b) => b.id === targetId)?.endTime).toBe('24:00');
+    expect(data.blocks.find((b) => b.id === twinId)).toEqual(twinBefore);
+  });
+
+});
+
+describe('API routes: POST /api/schedule/cut sin filtro de bloque', () => {
+  beforeEach(() => {
+    resetDbForTests(':memory:');
+  });
+
+  afterEach(() => {
+    closeDb();
+  });
+
+  function seedOvernightPair(): { targetId: string; twinId: string } {
+    const target = createScheduleBlock({
+      dayOfWeek: 2,
+      startTime: '22:00',
+      endTime: '06:00',
+      blockType: 'sleep',
+      label: 'Sueño A',
+    });
+    const twin = createScheduleBlock({
+      dayOfWeek: 2,
+      startTime: '23:00',
+      endTime: '07:00',
+      blockType: 'sleep',
+      label: 'Sueño B',
+    });
+    return { targetId: target.id, twinId: twin.id };
+  }
+
+  it('keeps the unfiltered contract when blockId is absent', async () => {
+    const { targetId, twinId } = seedOvernightPair();
+
+    const res = await cutScheduleRoute(
+      jsonRequest('http://localhost/api/schedule/cut', 'POST', {
+        days: [3],
+        startTime: '00:00',
+        endTime: '06:00',
+        blockTypes: ['sleep'],
+      })
+    );
+    const data = (await res.json()) as {
+      affectedCount: number;
+      blocks: { id: string; endTime: string }[];
+    };
+
+    expect(res.status).toBe(200);
+    expect(data.affectedCount).toBe(3);
+    expect(data.blocks.find((b) => b.id === targetId)?.endTime).toBe('24:00');
+    expect(data.blocks.find((b) => b.id === twinId)?.endTime).toBe('24:00');
+    expect(data.blocks.find((b) => b.id === 'sched-sleep-d2')?.endTime).toBe(
+      '24:00'
+    );
+  });
+
+  it('leaves every block untouched for an unknown blockId and rejects an empty one', async () => {
+    const { targetId, twinId } = seedOvernightPair();
+    const snapshot = listScheduleBlocks()
+      .map((b) => `${b.id}:${b.startTime}-${b.endTime}:${b.updatedAt}`)
+      .sort();
+
+    const unknown = await cutScheduleRoute(
+      jsonRequest('http://localhost/api/schedule/cut', 'POST', {
+        days: [3],
+        startTime: '00:00',
+        endTime: '06:00',
+        blockTypes: ['sleep'],
+        blockId: 'sched-missing',
+      })
+    );
+    const data = (await unknown.json()) as { affectedCount: number };
+
+    expect(unknown.status).toBe(200);
+    expect(data.affectedCount).toBe(0);
+    expect(
+      listScheduleBlocks()
+        .map((b) => `${b.id}:${b.startTime}-${b.endTime}:${b.updatedAt}`)
+        .sort()
+    ).toEqual(snapshot);
+    expect(listScheduleBlocks().find((b) => b.id === targetId)?.endTime).toBe(
+      '06:00'
+    );
+    expect(listScheduleBlocks().find((b) => b.id === twinId)?.endTime).toBe(
+      '07:00'
+    );
+
+    const empty = await cutScheduleRoute(
+      jsonRequest('http://localhost/api/schedule/cut', 'POST', {
+        days: [3],
+        startTime: '00:00',
+        endTime: '06:00',
+        blockId: '   ',
+      })
+    );
+    expect(empty.status).toBe(400);
+  });
+});
+
 describe('API routes: project DELETE requires exact confirmation', () => {
   beforeEach(() => {
     resetDbForTests(':memory:');
@@ -274,5 +426,137 @@ describe('API routes: project DELETE requires exact confirmation', () => {
     expect(await ok.json()).toEqual({ deleted: true, id: project.id });
     expect(getProjectById(project.id)).toBeNull();
     expect(listProjectDocuments(project.id)).toHaveLength(0);
+  });
+});
+
+describe('API routes: POST /api/projects/[id]/grill/commit con tasks opcionales', () => {
+  beforeEach(() => {
+    resetDbForTests(':memory:');
+  });
+
+  afterEach(() => {
+    closeDb();
+  });
+
+  function draftWithTasks(tasks: unknown[]): unknown {
+    return {
+      sprintGoal: 'Entregar historias con tasks opcionales.',
+      epics: [
+        {
+          tempId: 'ep-1',
+          title: 'Épica con tasks opcionales',
+          description: 'Validar commit de historias sin tasks.',
+          color: '#FFDE59',
+          userStories: [
+            {
+              tempId: 'us-1',
+              title: 'Historia con tasks opcionales',
+              description: 'Persistir historia aunque no tenga tasks.',
+              acceptanceCriteria: ['La historia se persiste'],
+              storyPoints: 3,
+              priority: 'high',
+              tasks,
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  it('persists a story with tasks: [] and creates no tasks', async () => {
+    const project = createProject({
+      name: 'Commit Tasks Opcionales',
+      description: 'Historia sin tasks debe persistirse.',
+    });
+
+    const res = await commitBacklogRoute(
+      jsonRequest(
+        `http://localhost/api/projects/${project.id}/grill/commit`,
+        'POST',
+        { draft: draftWithTasks([]) }
+      ),
+      ctx(project.id)
+    );
+    const data = (await res.json()) as {
+      project: { storyCount: number; taskCount: number };
+      userStories: { title: string }[];
+      tasks: unknown[];
+    };
+
+    expect(res.status).toBe(201);
+    expect(data.project.storyCount).toBe(1);
+    expect(data.project.taskCount).toBe(0);
+    expect(data.userStories).toHaveLength(1);
+    expect(data.tasks).toHaveLength(0);
+    expect(listUserStories(project.id)).toHaveLength(1);
+    expect(listTasks({ projectId: project.id })).toHaveLength(0);
+  });
+
+  it('persists a story with one valid task', async () => {
+    const project = createProject({
+      name: 'Commit Con Task',
+      description: 'Historia con una task válida debe persistirse.',
+    });
+
+    const res = await commitBacklogRoute(
+      jsonRequest(
+        `http://localhost/api/projects/${project.id}/grill/commit`,
+        'POST',
+        {
+          draft: draftWithTasks([
+            {
+              tempId: 't-1',
+              title: 'Task válida',
+              description: 'Detalle',
+              priority: 'medium',
+              storyPoints: 2,
+              estimatedHours: 1,
+            },
+          ]),
+        }
+      ),
+      ctx(project.id)
+    );
+    const data = (await res.json()) as {
+      project: { taskCount: number };
+      tasks: { title: string }[];
+    };
+
+    expect(res.status).toBe(201);
+    expect(data.project.taskCount).toBe(1);
+    expect(data.tasks.map((t) => t.title)).toEqual(['Task válida']);
+    expect(listTasks({ projectId: project.id })).toHaveLength(1);
+  });
+
+  it('rejects an invalid task without persisting the backlog', async () => {
+    const project = createProject({
+      name: 'Commit Task Inválida',
+      description: 'Story Points inválidos deben rechazarse.',
+    });
+
+    const res = await commitBacklogRoute(
+      jsonRequest(
+        `http://localhost/api/projects/${project.id}/grill/commit`,
+        'POST',
+        {
+          draft: draftWithTasks([
+            {
+              tempId: 't-1',
+              title: 'Task inválida',
+              description: 'Story Points 0 no es válido.',
+              priority: 'medium',
+              storyPoints: 0,
+            },
+          ]),
+        }
+      ),
+      ctx(project.id)
+    );
+    const data = (await res.json()) as { code: string };
+
+    expect(res.status).toBe(400);
+    expect(data.code).toBe('VALIDATION_ERROR');
+    expect(listUserStories(project.id)).toHaveLength(0);
+    expect(listTasks({ projectId: project.id })).toHaveLength(0);
   });
 });

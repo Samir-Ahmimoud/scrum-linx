@@ -376,6 +376,8 @@ export interface DailyCheckin {
   smSummary: string;
   proposedActions: DailyProposedAction[];
   source: 'ai' | 'fallback';
+  sprintId?: string | null;
+  sprintAssociationRecorded?: boolean | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -515,6 +517,8 @@ export interface SprintBurndownPoint {
   events: number;
 }
 
+export type SprintDailyAssociation = 'directa' | 'temporal_aproximada';
+
 export interface SprintDailyCheckinSnapshot {
   checkinId: string;
   projectId: string | null;
@@ -528,6 +532,8 @@ export interface SprintDailyCheckinSnapshot {
   smSummary: string;
   proposedActions: DailyProposedAction[];
   source: 'ai' | 'fallback';
+  sprintId?: string | null;
+  association?: SprintDailyAssociation;
   createdAt: string;
   updatedAt: string;
 }

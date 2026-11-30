@@ -4,6 +4,8 @@ import type {
   ProjectContextTag,
   ProjectStatus,
   ScheduleBlockType,
+  SprintDailyAssociation,
+  SprintDailyCheckinSnapshot,
   TaskStatus,
 } from '@/types/scrum';
 
@@ -100,6 +102,22 @@ export const SCHEDULE_BLOCK_META: Record<
   },
   flexible: { label: 'Flexible', color: '#E2E8F0', defaultProtected: false },
 };
+
+export const DAILY_ASSOCIATION_LABEL: Record<SprintDailyAssociation, string> = {
+  directa: 'Directa',
+  temporal_aproximada: 'Temporal aproximada',
+};
+
+export const DAILY_ASSOCIATION_UNKNOWN_LABEL = 'No registrada';
+
+export function resolveDailyAssociationLabel(
+  checkins: SprintDailyCheckinSnapshot[] | undefined,
+  checkinId: string
+): string {
+  const checkin = checkins?.find((entry) => entry.checkinId === checkinId);
+  if (!checkin?.association) return DAILY_ASSOCIATION_UNKNOWN_LABEL;
+  return DAILY_ASSOCIATION_LABEL[checkin.association];
+}
 
 export const DAY_OF_WEEK_LABELS = [
   'Lunes',

@@ -10,6 +10,7 @@ function read(rel: string): string {
 
 const schedule = read('src/app/schedule/page.tsx');
 const dashboard = read('src/components/DashboardClient.tsx');
+const grill = read('src/components/GrillWorkspace.tsx');
 
 function section(source: string, start: string, end: string): string {
   const from = source.indexOf(start);
@@ -88,6 +89,45 @@ describe('editor de bloques existentes en /schedule', () => {
       expect(schedule).toContain(`id="${id}"`);
     }
     expect(schedule).toContain("event.key === 'Escape'");
+  });
+});
+
+describe('recorte enfocado por bloque en /schedule', () => {
+  it('envía el id del bloque seleccionado al quitar solo ese día', () => {
+    const focused = section(
+      schedule,
+      'if (!focusedSegment) return;',
+      'Quitar solo este día'
+    );
+    expect(focused).toContain("'/api/schedule/cut'");
+    expect(focused).toContain('blockTypes: [focusedBlock.blockType]');
+    expect(focused).toContain('blockId: focusedBlock.id');
+  });
+
+  it('mantiene la acción general por franja sin filtro de bloque', () => {
+    const general = section(
+      schedule,
+      'const handleCut',
+      'const handleDeleteBlock'
+    );
+    expect(general).toContain("'/api/schedule/cut'");
+    expect(general).not.toContain('blockId');
+  });
+});
+
+describe('commit de historias sin tasks en GrillWorkspace', () => {
+  it('recarga el proyecto sin navegar al Kanban vacío', () => {
+    const commit = section(grill, 'const createdCount', 'setCommitting(false)');
+    expect(commit).toContain('if (createdCount === 0)');
+    const zero = section(commit, 'if (createdCount === 0)', 'return;');
+    expect(zero).toContain('await loadProject()');
+    expect(zero).not.toContain('router.push');
+    expect(commit).toContain('router.push(`/kanban?projectId=${projectId}`)');
+  });
+
+  it('no promete que la historia está en el Kanban', () => {
+    expect(grill).toContain('solo las tareas aparecen en el Kanban');
+    expect(grill).not.toContain('enviar la historia al Kanban tal cual');
   });
 });
 

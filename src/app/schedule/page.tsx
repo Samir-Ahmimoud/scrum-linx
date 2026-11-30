@@ -1001,6 +1001,7 @@ export default function SchedulePage() {
                       startTime: fromMin(focusedSegment.start),
                       endTime: fromMin(focusedSegment.end),
                       blockTypes: [focusedBlock.blockType],
+                      blockId: focusedBlock.id,
                     },
                     () => 'Franja quitada solo en este día'
                   ).then(() => closeBlockEditor());

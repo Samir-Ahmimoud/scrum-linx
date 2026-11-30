@@ -601,18 +601,7 @@ export function GrillWorkspace({
                 acceptanceCriteria: ['Criterio de aceptación verificable'],
                 storyPoints: 3,
                 priority: 'medium',
-                tasks: [
-                  {
-                    tempId: makeTempId('task'),
-                    title: 'Implementar tarea inicial',
-                    description: '',
-                    priority: 'medium',
-                    storyPoints: 2,
-                    estimatedHours: 1,
-                    estimatedMinutes: 60,
-                    status: 'backlog',
-                  },
-                ],
+                tasks: [],
               },
             ],
           },
@@ -667,18 +656,7 @@ export function GrillWorkspace({
           acceptanceCriteria: ['Criterio de aceptación verificable'],
           storyPoints: 3,
           priority: 'medium',
-          tasks: [
-            {
-              tempId: makeTempId('task'),
-              title: 'Implementar historia',
-              description: '',
-              priority: 'medium',
-              storyPoints: 2,
-              estimatedHours: 1,
-              estimatedMinutes: 60,
-              status: 'backlog',
-            },
-          ],
+          tasks: [],
         },
       ],
     }));
@@ -928,12 +906,6 @@ export function GrillWorkspace({
           setActionError('Todas las Historias de Usuario deben tener título.');
           return;
         }
-        if (story.tasks.length === 0) {
-          setActionError(
-            `La historia "${story.title}" necesita al menos 1 Task (o elimínala).`
-          );
-          return;
-        }
         for (const task of story.tasks) {
           if (!task.title.trim()) {
             setActionError('Todas las Tasks deben tener un título válido.');
@@ -983,8 +955,20 @@ export function GrillWorkspace({
       }
 
       const createdCount = data.tasks?.length ?? 0;
+      if (createdCount === 0) {
+        setCommitSuccessMessage(
+          'Backlog guardado en el proyecto. No se crearon tareas nuevas.'
+        );
+        showToast({
+          type: 'success',
+          title: 'Backlog guardado en el proyecto',
+          message: 'Solo las tareas aparecen en el Kanban.',
+        });
+        await loadProject();
+        return;
+      }
       setCommitSuccessMessage(
-        `¡Backlog volcado! Se crearon ${createdCount} tareas. Abriendo Kanban...`
+        `¡Backlog volcado! Se crearon ${createdCount} tareas. Las historias quedan guardadas en el proyecto; solo las tareas aparecen en el Kanban. Abriendo Kanban...`
       );
       showToast({
         type: 'success',
@@ -2254,7 +2238,8 @@ export function GrillWorkspace({
                           <div className="space-y-2.5 border-t-2 border-[var(--border-color)] pt-3">
                             <div className="flex items-center justify-between">
                               <span className="font-mono text-xs font-bold uppercase">
-                                Tasks de la Historia ({story.tasks.length})
+                                Tasks de la Historia ({story.tasks.length},
+                                opcional)
                               </span>
                               <button
                                 type="button"
@@ -2270,8 +2255,9 @@ export function GrillWorkspace({
 
                             {story.tasks.length === 0 ? (
                               <p className="border-2 border-dashed border-[var(--border-color)] p-3 font-mono text-xs brutal-text-muted">
-                                Sin tasks. Añade al menos 1 task o restaura una
-                                desde la papelera antes de enviar al Kanban.
+                                Sin tasks. Son opcionales: la historia se
+                                guarda en el proyecto y solo las tareas
+                                aparecen en el Kanban.
                               </p>
                             ) : (
                               <div className="space-y-2.5">
@@ -2520,7 +2506,7 @@ export function GrillWorkspace({
                   (acc, ep) => acc + ep.userStories.length,
                   0
                 )}{' '}
-                historias y{' '}
+                historias en el proyecto y{' '}
                 {draft.epics.reduce(
                   (acc, ep) =>
                     acc +
@@ -2547,7 +2533,7 @@ export function GrillWorkspace({
                 </>
               ) : (
                 <>
-                  <span>Confirmar y enviar al Kanban</span>
+                  <span>Confirmar y guardar backlog</span>
                   <ArrowRight className="h-5 w-5" />
                 </>
               )}
