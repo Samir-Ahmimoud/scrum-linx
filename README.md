@@ -32,18 +32,18 @@ Los clasificadores rápidos (`chat_intent`, `task_priority`, `task_effort_band`)
 
 La aplicación usa el App Router de Next.js. Hay **10 páginas** (`page.tsx`), un 404 personalizado y `robots.txt`; el resto de rutas son endpoints REST bajo `/api`.
 
-| Página | Archivo | Contenido |
-| :--- | :--- | :--- |
-| `/` | `src/app/page.tsx` | Dashboard con KPIs de proyectos, tareas, WIP global y Story Points, tarjetas de proyecto y estado de conectores MCP. |
-| `/projects/new` | `src/app/projects/new/page.tsx` | Alta de proyecto desde texto o documento (`.md`, `.txt`, `.pdf`), contexto horario, prioridad y límite WIP. |
-| `/projects/[id]/grill` | `src/app/projects/[id]/grill/page.tsx` | Entrevista del agente PO (Grill-Me) y edición del backlog antes de volcarlo al Kanban. |
-| `/kanban` | `src/app/kanban/page.tsx` | Tablero con arrastre, columnas canónicas y sub-columnas personalizables, filtros por proyecto, épica y prioridad. Acepta `?projectId=` para fijar el proyecto. |
-| `/schedule` | `src/app/schedule/page.tsx` | Calendario semanal con bloques protegidos, franjas por contexto, alta por lotes y recorte de franjas. |
-| `/daily` | `src/app/daily/page.tsx` | Daily con cronómetro de timebox y acciones propuestas que se aprueban o descartan. |
-| `/sprints` | `src/app/sprints/page.tsx` | Creación, activación, cierre con rollover, informe y mejoras de sprint. |
-| `/settings` | `src/app/settings/page.tsx` | Proveedor de IA, modelos grande y rápido, límite WIP por defecto y laboratorio de clasificadores rápidos. |
-| `/integrations` | `src/app/integrations/page.tsx` | Conectores MCP, prueba de conexión e importación selectiva al Kanban. |
-| `/about` | `src/app/about/page.tsx` | Página del equipo agéntico. |
+| Página | Archivo | Contenido | Captura |
+| :--- | :--- | :--- | :--- |
+| `/` | `src/app/page.tsx` | Dashboard con KPIs de proyectos, tareas, WIP global y Story Points, tarjetas de proyecto y estado de conectores MCP. | [`dashboard.png`](public/images/screenshots/dashboard.png) |
+| `/projects/new` | `src/app/projects/new/page.tsx` | Alta de proyecto desde texto o documento (`.md`, `.txt`, `.pdf`), contexto horario, prioridad y límite WIP. | [`projects-new.png`](public/images/screenshots/projects-new.png) |
+| `/projects/[id]/grill` | `src/app/projects/[id]/grill/page.tsx` | Entrevista del agente PO (Grill-Me) y edición del backlog antes de volcarlo al Kanban. | [`grill.png`](public/images/screenshots/grill.png) |
+| `/kanban` | `src/app/kanban/page.tsx` | Tablero con arrastre, columnas canónicas y sub-columnas personalizables, filtros por proyecto, épica y prioridad. Acepta `?projectId=` para fijar el proyecto. | [`kanban.png`](public/images/screenshots/kanban.png) |
+| `/schedule` | `src/app/schedule/page.tsx` | Calendario semanal con bloques protegidos, franjas por contexto, alta por lotes y recorte de franjas. | [`schedule.png`](public/images/screenshots/schedule.png) |
+| `/daily` | `src/app/daily/page.tsx` | Daily con cronómetro de timebox y acciones propuestas que se aprueban o descartan. | [`daily.png`](public/images/screenshots/daily.png) |
+| `/sprints` | `src/app/sprints/page.tsx` | Creación, activación, cierre con rollover, informe y mejoras de sprint. | [`sprints.png`](public/images/screenshots/sprints.png) |
+| `/settings` | `src/app/settings/page.tsx` | Proveedor de IA, modelos grande y rápido, límite WIP por defecto y laboratorio de clasificadores rápidos. | [`settings.png`](public/images/screenshots/settings.png) |
+| `/integrations` | `src/app/integrations/page.tsx` | Conectores MCP, prueba de conexión e importación selectiva al Kanban. | [`integrations.png`](public/images/screenshots/integrations.png) |
+| `/about` | `src/app/about/page.tsx` | Página del equipo agéntico. | [`about.png`](public/images/screenshots/about.png) |
 
 Fuera de `page.tsx`:
 
@@ -55,6 +55,50 @@ Fuera de `page.tsx`:
 Los **36 endpoints** de `src/app/api/**/route.ts` se agrupan por área: `projects` (incluye `documents`, `grill/*` y `trash`), `tasks` (incluye `restore`), `stories`, `epics`, `kanban/columns`, `schedule` (incluye `batch` y `cut`), `dailies` (incluye `apply`), `sprints` (incluye `activate`, `close`, `report` e `improvements`), `mcp/connectors` (incluye `test` e `import`), `settings`, `chat` y `ai` (`models` y `fast-model`).
 
 El panel de chat PO/SM es un componente (`src/components/GlobalChatbotDrawer.tsx`) montado en el armazón común, no una página propia; consume `/api/chat`.
+
+## Capturas de la aplicación
+
+Las diez capturas siguientes se tomaron de la aplicación en ejecución con `pnpm dev`, a 1600×1000, y viven en `public/images/screenshots/`. Muestran datos reales de la base local `data/scrum-linx.db`, no maquetas.
+
+### Dashboard — `/`
+
+![Dashboard con KPIs y tarjetas de proyecto](public/images/screenshots/dashboard.png)
+
+### Nuevo Proyecto — `/projects/new`
+
+![Formulario de alta de proyecto con ingesta de documentos](public/images/screenshots/projects-new.png)
+
+### PO Grill-Me — `/projects/[id]/grill`
+
+![Entrevista del agente Product Owner con backlog guardado y papelera](public/images/screenshots/grill.png)
+
+### Kanban WIP — `/kanban`
+
+![Tablero Kanban con columnas, límite WIP y filtros](public/images/screenshots/kanban.png)
+
+### Horarios y Vida — `/schedule`
+
+![Calendario semanal con bloques protegidos y capacidad neta](public/images/screenshots/schedule.png)
+
+### Daily SM — `/daily`
+
+![Daily con cronómetro de timebox y check-in guiado](public/images/screenshots/daily.png)
+
+### Sprints — `/sprints`
+
+![Planificación de sprint global con creación en borrador](public/images/screenshots/sprints.png)
+
+### Configuración IA — `/settings`
+
+![Configuración del proveedor local, modelos y límites WIP](public/images/screenshots/settings.png)
+
+### Conectores MCP — `/integrations`
+
+![Conectores MCP con tools descubiertas e ítems importables](public/images/screenshots/integrations.png)
+
+### Equipo Agéntico — `/about`
+
+![Página del equipo agéntico con la ilustración de los cinco roles](public/images/screenshots/about.png)
 
 ## Requisitos
 
