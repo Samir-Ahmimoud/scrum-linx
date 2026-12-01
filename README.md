@@ -1,9 +1,5 @@
 # scrum-linx
 
-![Ilustración del equipo agéntico de scrum-linx](public/images/scrum-linx-team.png)
-
-*Ilustración del proyecto; no es una captura de pantalla.*
-
 ## Propósito
 
 `scrum-linx` es una aplicación web **local-first** para organizar varios proyectos personales y profesionales a la vez alrededor de la vida real de una única persona ejecutora. Combina un tablero Scrum (épicas, historias, tareas, sprints), un calendario semanal con bloques protegidos, dailies con timebox y dos agentes locales: un **Product Owner** que entrevista y genera el backlog, y un **Scrum Master** que planifica y resume.
